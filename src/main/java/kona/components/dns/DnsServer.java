@@ -63,6 +63,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -416,9 +417,10 @@ public final class DnsServer implements CuracaoComponent {
                 log_.restore(state.queries());
                 return restored;
             }, CALL_TIMEOUT_MILLIS);
+            final String kept = String.format(Locale.US, "%.1f s", downMillis / 1_000.0);
             LOG.info("Restored {} cached answers, {} clients, {} queries and the last 24 hours from {}, kept {} ago,"
-                    + " in {} ms", answers, state.clients().size(), state.queries().size(), stateDir_,
-                    Duration.ofMillis(downMillis), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+                    + " in {} ms", answers, state.clients().size(), state.queries().size(), stateDir_, kept,
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         } catch (final Exception e) {
             LOG.warn("Couldn't restore what was kept in {} ({}): starting afresh", stateDir_, e.toString());
         }
