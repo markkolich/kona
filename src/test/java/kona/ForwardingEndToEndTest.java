@@ -167,6 +167,16 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
             blocked.release();
         }
         assertEquals("blocked-upstream", lastQuery().path("outcome").asText());
+        // Kept: asked again, it's blocked without asking upstream.
+        final DnsResponse again = udp(TestDns.query(23, "blocked.example.com", TestDns.A));
+        try {
+            assertEquals(TestDns.NOERROR, again.code().intValue());
+            assertEquals(ImmutableList.of(), TestDns.answers(again));
+        } finally {
+            again.release();
+        }
+        assertEquals("blocked-upstream", lastQuery().path("outcome").asText());
+        assertEquals(1L, upstream_.count("blocked.example.com"));
 
         // Unless the name is in a rebind-ok domain.
         final DnsResponse allowed = udp(TestDns.query(22, "nas.rebind-ok.foobar", TestDns.A));

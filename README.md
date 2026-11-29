@@ -54,7 +54,7 @@ It replaces dnsmasq's DNS on a Pi, option for option:
 | `interface=eth0`, `--local-service` | `kona.dns.bind = "0.0.0.0:53"`, `kona.dns.allow` (private ranges) |
 | `/etc/hosts`, `local-ttl=7200` | `kona.hosts.file`, `kona.hosts.ttl = 2h`; re-read within seconds of a change, no SIGHUP |
 | `server=...`, `no-resolv`, `all-servers` | `kona.upstream.servers`: every server asked at once, the first good answer used |
-| `cache-size`, `min-cache-ttl`, `no-negcache` | `kona.cache.size`, `min-ttl`, `negative = false` |
+| `cache-size`, `min-cache-ttl`, `no-negcache` | `kona.cache.size`, `min-ttl`, `negative = false` (the Pi caches "not found" answers: `negative = true`) |
 | `domain-needed`, `bogus-priv` | `kona.rules.domain-needed`, `bogus-priv` (on by default) |
 | `local=/kolich.local/` | `kona.rules.local-domains = ["kolich.local"]` |
 | `stop-dns-rebind`, `rebind-localhost-ok`, `rebind-domain-ok` | `kona.rules.rebind-protection`, `rebind-localhost-ok`, `rebind-ok-domains` |

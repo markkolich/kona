@@ -92,8 +92,9 @@ public final class Views {
                 dns_.getRate().snapshot(NettyLoop.now()), dns_.getLog().all(), dns_.getResolver().getHosts()));
         final Resolver.Counters counters = data.counters();
         final long queries = counters.queries();
+        // Blocks upstream made once and then served from the cache count as answered here too.
         final long here = counters.count(Outcome.HOSTS) + counters.count(Outcome.CACHED)
-                + counters.count(Outcome.LOCAL);
+                + counters.count(Outcome.LOCAL) + counters.blockedFromCache();
         final long blockedHere = counters.count(Outcome.BLOCKED);
         final long blockedUpstream = counters.count(Outcome.BLOCKED_UPSTREAM);
         final List<Long> forwarded = data.events().stream()

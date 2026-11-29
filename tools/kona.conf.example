@@ -24,10 +24,12 @@ kona {
   }
 
   cache {
-    # cache-size=1000, min-cache-ttl=300, no-negcache
+    # cache-size=1000, min-cache-ttl=300. Not no-negcache: "not found" answers are cached too,
+    # for their SOA's negative TTL (min-ttl doesn't raise it), so a name asked again and again
+    # isn't asked of NextDNS each time.
     size = 1000
     min-ttl = 5m
-    negative = false
+    negative = true
   }
 
   rules {

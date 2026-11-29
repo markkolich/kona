@@ -208,6 +208,37 @@ public final class ResolverTest {
     }
 
     @Test
+    public void cachesWhatUpstreamBlocksAndDropsItAgainOnEveryHit() throws Exception {
+        // NextDNS blocks a name by answering 0.0.0.0: blocked upstream, and kept, so the next
+        // query for it is answered (dropped) here without asking again.
+        final Captured first = resolve(request(1, "tracker.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("tracker.example.com", "0.0.0.0"), UPSTREAM);
+        assertEquals(Rcodes.NOERROR, first.answer_.rcode());
+        assertEquals(0, first.answer_.records().size());
+        assertEquals(Outcome.BLOCKED_UPSTREAM, lastOutcome());
+
+        final Captured second = resolve(request(2, "Tracker.Example.com", TestDns.A));
+        assertEquals(1, asked_.size(), "not asked again");
+        assertEquals(0, second.answer_.records().size());
+        assertNull(second.relayed_, "never the cached 0.0.0.0 itself");
+        assertEquals(Outcome.BLOCKED_UPSTREAM, lastOutcome());
+        final String detail = log_.all().get(log_.all().size() - 1).detail();
+        assertTrue(detail.endsWith("(cached)"), detail);
+        assertEquals(1L, resolver_.counters().blockedFromCache());
+        assertEquals(Outcome.BLOCKED_UPSTREAM, resolver_.preview("tracker.example.com", TestDns.A).outcome());
+
+        // A rebinding answer is kept and dropped again the same way.
+        resolve(request(3, "evil.example.com", TestDns.A));
+        asked_.get(1).callback().answered(upstreamAnswer("evil.example.com", "10.0.0.5"), UPSTREAM);
+        final Captured again = resolve(request(4, "evil.example.com", TestDns.A));
+        assertEquals(2, asked_.size());
+        assertEquals(0, again.answer_.records().size());
+        assertNull(again.relayed_);
+        assertEquals(Outcome.REBIND, lastOutcome());
+        assertEquals(2L, resolver_.counters().blockedFromCache());
+    }
+
+    @Test
     public void ignoresClientsOutsideTheAllowedNetworks() {
         final Captured reply = new Captured();
         resolver_.resolve(new Request(new InetSocketAddress("203.0.113.9", 5353), Request.Transport.UDP, 1, 0, 1,

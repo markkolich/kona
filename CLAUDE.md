@@ -56,7 +56,9 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     question count, class and AXFR/IXFR (NOTIMP/FORMERR/REFUSED); the hosts file; `Rules` (local and reserved
     domains, plain names, private reverse lookups → NXDOMAIN, never forwarded); the cache; then upstream, with
     identical questions in flight sharing one upstream query (`pending_`). Upstream answers pointing a name at
-    a private address are dropped to NOERROR with no records (rebind protection). Every query lands in the
+    a private address are dropped to NOERROR with no records (rebind protection; all 0.0.0.0/:: is a
+    block upstream). They're cached as they came and dropped again on every hit (`Resolver.dropped`), so a
+    name NextDNS blocks is asked of it once per TTL, not every time. Every query lands in the
     `QueryLog` with an `Outcome`.
   - `engine/dns/upstream/Forwarder`: each question gets its own UDP socket (a random port) and a random ID, goes
     to every upstream at once (dnsmasq's all-servers), and the first good answer wins; SERVFAIL/REFUSED only

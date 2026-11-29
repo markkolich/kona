@@ -94,6 +94,7 @@ public final class Resolver {
     private long udp_;
     private long tcp_;
     private long malformed_;
+    private long blockedFromCache_;
 
     /**
      * How an answer gets back to the client: the front end the query came in on implements it.
@@ -181,13 +182,16 @@ public final class Resolver {
      * @param outcomes queries by how they were answered, in {@link Outcome}'s order
      * @param malformed messages that couldn't be read as a query
      * @param pending questions waiting on upstream now
+     * @param blockedFromCache queries blocked upstream (or dropped as rebinding) answered from the
+     *     cache: counted in {@code outcomes} as blocked upstream, but answered here
      */
     public record Counters(
             long udp,
             long tcp,
             List<Long> outcomes,
             long malformed,
-            int pending) {
+            int pending,
+            long blockedFromCache) {
 
         public long queries() {
             return udp + tcp;
@@ -197,6 +201,12 @@ public final class Resolver {
                 final Outcome outcome) {
             return outcomes.get(outcome.ordinal());
         }
+
+    }
+
+    private record Dropped(
+            Outcome outcome,
+            String why) {
 
     }
 
@@ -306,6 +316,14 @@ public final class Resolver {
         final ResponseCache.Key key = key(name, request);
         final Message cached = cache_.get(key, now);
         if (cached != null) {
+            final Dropped dropped = dropped(name, cached);
+            if (dropped != null) {
+                blockedFromCache_++;
+                reply.answer(Answer.of(Rcodes.NOERROR));
+                record(request, dropped.outcome(), Rcodes.name(Rcodes.NOERROR), ImmutableList.of(), null,
+                        dropped.why() + " (cached)");
+                return;
+            }
             reply.relay(forClient(cached, request));
             record(request, Outcome.CACHED, Rcodes.name(cached.rcode()), cached.summaries(MAX_LOGGED_ANSWERS), null,
                     null);
@@ -400,6 +418,10 @@ public final class Resolver {
         for (final boolean edns : new boolean[] {true, false}) {
             final Message cached = cache_.peek(new ResponseCache.Key(name, type, CLASS_IN, edns, false, false), now);
             if (cached != null) {
+                final Dropped dropped = dropped(name, cached);
+                if (dropped != null) {
+                    return new Preview(dropped.outcome(), dropped.why() + " (cached)", ImmutableList.of());
+                }
                 return new Preview(Outcome.CACHED, cached.minTtl().isPresent()
                         ? "for another " + cached.minTtl().getAsLong() + " s" : null,
                         cached.summaries(MAX_LOGGED_ANSWERS));
@@ -411,7 +433,7 @@ public final class Resolver {
 
     public Counters counters() {
         return new Counters(udp_, tcp_, Arrays.stream(outcomes_).boxed().collect(ImmutableList.toImmutableList()),
-                malformed_, pending_.size());
+                malformed_, pending_.size(), blockedFromCache_);
     }
 
     private void upstreamAnswered(
@@ -421,28 +443,44 @@ public final class Resolver {
             final InetSocketAddress server,
             final List<Waiter> waiters) {
         final String upstream = InetAddresses.toAddrString(server.getAddress());
-        final List<InetAddress> rebinding = response.addresses().stream()
-                .filter(address -> rules_.isRebind(name, address))
-                .collect(ImmutableList.toImmutableList());
-        if (!rebinding.isEmpty()) {
-            // As dnsmasq's stop-dns-rebind: the answer's records are dropped, leaving NOERROR and none.
-            final boolean blocked = rebinding.stream().allMatch(InetAddress::isAnyLocalAddress);
-            final String addresses = rebinding.stream().map(InetAddresses::toAddrString).distinct()
-                    .collect(Collectors.joining(", "));
-            final Outcome outcome = blocked ? Outcome.BLOCKED_UPSTREAM : Outcome.REBIND;
-            final String why = "upstream answered " + addresses + (blocked ? "" : ", a private address: dropped");
+        // Cached as it came, even when it's dropped below: a cache hit drops it again (dropped(...)),
+        // so a name upstream blocks is asked of upstream once per TTL, not every time.
+        cache_.put(key, response, NettyLoop.now());
+        final Dropped dropped = dropped(name, response);
+        if (dropped != null) {
             for (final Waiter waiter : waiters) {
                 waiter.reply().answer(Answer.of(Rcodes.NOERROR));
-                record(waiter.request(), outcome, Rcodes.name(Rcodes.NOERROR), ImmutableList.of(), upstream, why);
+                record(waiter.request(), dropped.outcome(), Rcodes.name(Rcodes.NOERROR), ImmutableList.of(),
+                        upstream, dropped.why());
             }
             return;
         }
-        cache_.put(key, response, NettyLoop.now());
         final List<String> answers = response.summaries(MAX_LOGGED_ANSWERS);
         for (final Waiter waiter : waiters) {
             waiter.reply().relay(forClient(response, waiter.request()));
             record(waiter.request(), Outcome.FORWARDED, Rcodes.name(response.rcode()), answers, upstream, null);
         }
+    }
+
+    /**
+     * Why an upstream answer is dropped, if it is: as dnsmasq's stop-dns-rebind, an answer pointing
+     * {@code name} at a private address loses its records, leaving NOERROR and none. All of them
+     * 0.0.0.0 or :: is how NextDNS and the like block a name: blocked upstream.
+     */
+    private Dropped dropped(
+            final String name,
+            final Message response) {
+        final List<InetAddress> rebinding = response.addresses().stream()
+                .filter(address -> rules_.isRebind(name, address))
+                .collect(ImmutableList.toImmutableList());
+        if (rebinding.isEmpty()) {
+            return null;
+        }
+        final boolean blocked = rebinding.stream().allMatch(InetAddress::isAnyLocalAddress);
+        final String addresses = rebinding.stream().map(InetAddresses::toAddrString).distinct()
+                .collect(Collectors.joining(", "));
+        return new Dropped(blocked ? Outcome.BLOCKED_UPSTREAM : Outcome.REBIND,
+                "upstream answered " + addresses + (blocked ? "" : ", a private address: dropped"));
     }
 
     private Local fromHosts(
