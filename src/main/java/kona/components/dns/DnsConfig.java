@@ -92,4 +92,12 @@ public interface DnsConfig {
 
     int getQueryLogSize();
 
+    /**
+     * Where the cache, the charts' history and the query log are kept across restarts, or null to
+     * keep nothing.
+     */
+    Path getStateDir();
+
+    Duration getStateSaveInterval();
+
 }

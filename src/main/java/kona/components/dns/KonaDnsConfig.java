@@ -42,6 +42,7 @@ import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -73,6 +74,8 @@ public final class KonaDnsConfig implements DnsConfig {
     private final boolean cacheNegative_;
     private final Rules rules_;
     private final int queryLogSize_;
+    private final Path stateDir_;
+    private final Duration stateSaveInterval_;
 
     @Injectable
     public KonaDnsConfig(
@@ -110,6 +113,9 @@ public final class KonaDnsConfig implements DnsConfig {
                 config.getBoolean("rules.rebind-localhost-ok"),
                 domains("rules.rebind-ok-domains", config.getStringList("rules.rebind-ok-domains")));
         queryLogSize_ = atLeastOne("query-log.size", config.getInt("query-log.size"));
+        final String stateDir = config.getString("state.dir").trim();
+        stateDir_ = stateDir.isEmpty() ? null : Paths.get(stateDir);
+        stateSaveInterval_ = positive("state.save-interval", config.getDuration("state.save-interval"));
     }
 
     /**
@@ -318,6 +324,16 @@ public final class KonaDnsConfig implements DnsConfig {
     @Override
     public int getQueryLogSize() {
         return queryLogSize_;
+    }
+
+    @Override
+    public Path getStateDir() {
+        return stateDir_;
+    }
+
+    @Override
+    public Duration getStateSaveInterval() {
+        return stateSaveInterval_;
     }
 
 }

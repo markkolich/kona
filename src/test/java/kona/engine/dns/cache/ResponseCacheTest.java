@@ -130,4 +130,23 @@ public final class ResponseCacheTest {
                 "size 0 caches nothing");
     }
 
+    @Test
+    public void restoresWhatItSavedAgedByTheTimeDown() throws Exception {
+        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true);
+        cache.put(key("short.example.com"), answer("short.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")), ImmutableList.of()), 0L);
+        cache.put(key("long.example.com"), answer("long.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(600, "192.0.2.2")), ImmutableList.of()), 0L);
+        final List<ResponseCache.Saved> saved = cache.save(10_000L);
+        assertEquals(2, saved.size());
+
+        // Back after 2 minutes down, in a new process with a new clock: the 60 s answer has
+        // expired; the 600 s one is 130 s older.
+        final ResponseCache restored = new ResponseCache(10, 0L, 86_400L, true);
+        assertEquals(1, restored.restore(saved, 5_000_000L, 120_000L));
+        assertNull(restored.get(key("short.example.com"), 5_000_000L));
+        final Message answer = restored.get(key("long.example.com"), 5_000_000L);
+        assertEquals(470L, answer.minTtl().getAsLong());
+    }
+
 }

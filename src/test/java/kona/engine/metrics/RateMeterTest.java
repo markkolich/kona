@@ -107,6 +107,25 @@ public final class RateMeterTest {
     }
 
     @Test
+    public void restoresTheDayMovedOnByTheMinutesDown() {
+        final RateMeter before = new RateMeter(0L);
+        before.add(1_000L, Outcome.FORWARDED);
+        before.upstreamLatency(1_000L, 25_000L);
+        before.add(61_000L, Outcome.HOSTS);
+        final RateMeter.Day saved = before.day(90_000L);
+
+        // A new process, its clock elsewhere, 3 minutes later by the wall clock.
+        final RateMeter after = new RateMeter(7_000_000L);
+        after.restore(saved, 7_000_000L, 3L);
+        final RateMeter.Day day = after.day(7_000_000L);
+        final int last = RateMeter.DAY_MINUTES - 1;
+        assertEquals(1L, day.upstream().get(last - 4), "the minute before the one under way, 3 more back");
+        assertEquals(25_000L, day.upstreamMicros().get(last - 4));
+        assertEquals(1L, day.here().get(last - 3));
+        assertEquals(0L, day.here().get(last));
+    }
+
+    @Test
     public void forgetsSecondsThatHavePassed() {
         final RateMeter meter = new RateMeter(0L);
         meter.add(100L, Outcome.FORWARDED);

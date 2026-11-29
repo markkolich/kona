@@ -29,6 +29,12 @@ ExecStart=/opt/kona/java/latest/bin/java -Xms32m -Xmx160m -Dconfig.file=/opt/kon
 # merges this with eth0's DHCP entry), and take it out again when it stops.
 ExecStartPost=/bin/sh -c 'echo "nameserver 127.0.0.1" | /sbin/resolvconf -a lo.kona'
 ExecStopPost=/sbin/resolvconf -d lo.kona
+# /run/kona (a RAM disk) for what Kona keeps across restarts (kona.state.dir): systemd makes it, mode
+# 0700, and keeps it when Kona stops, so a restart or a deploy picks up where it left off; a reboot
+# clears it.
+RuntimeDirectory=kona
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 KillMode=process
 Restart=always
 RestartSec=2

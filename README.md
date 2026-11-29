@@ -100,6 +100,11 @@ dig -p 1053 @127.0.0.1 example.com
 In IntelliJ, run `kona-dev (localhost:8080)`. Development listens for DNS on `127.0.0.1:1053`, so it
 does not need root.
 
+With `kona.state.dir` set, Kona keeps its cache, the last 24 hours, each client's history and the query
+log across restarts: saved there every minute and when it stops, as `kona.state.json` (`jq` reads it),
+and read back when it starts, aged by the time it was down. On the Pi that's `/run/kona`, a RAM disk systemd keeps for Kona across restarts and
+deploys and clears on reboot; in development, `~/.kona`.
+
 ## License
 
 MIT; see [LICENSE](LICENSE).

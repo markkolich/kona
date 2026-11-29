@@ -87,4 +87,22 @@ public final class ClientHistoryTest {
         assertFalse(history.snapshot(0L, "10.0.0.1").isPresent(), "the one heard from longest ago");
     }
 
+    @Test
+    public void restoresClientsMovedOnByTheQuartersDown() {
+        final ClientHistory before = new ClientHistory();
+        before.add(1_000L, FIRST, "192.168.1.11", Outcome.BLOCKED);
+        before.add(2_000L, LATER, "192.168.1.11", Outcome.CACHED);
+
+        // A new process, an hour (4 quarters) later by the wall clock.
+        final ClientHistory after = new ClientHistory();
+        after.restore(before.snapshots(3_000L), 9_000_000L, 4L);
+        final ClientHistory.Snapshot client = after.snapshot(9_000_000L, "192.168.1.11").orElseThrow();
+        final int last = ClientHistory.QUARTERS - 1;
+        assertEquals(1L, client.blockedQuarters().get(last - 4));
+        assertEquals(1L, client.hereQuarters().get(last - 4));
+        assertEquals(2L, client.queries());
+        assertEquals(FIRST, client.firstSeen());
+        assertEquals(LATER, client.lastSeen());
+    }
+
 }

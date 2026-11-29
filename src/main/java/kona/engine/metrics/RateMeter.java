@@ -206,6 +206,36 @@ public final class RateMeter {
                 latency.build());
     }
 
+    /**
+     * Puts back a {@link Day} saved {@code elapsedMinutes} ago (minutes by the wall clock: Kona's
+     * monotonic one starts again with the process), each minute that much further back, and what's
+     * now older than 24 hours left out. The live last minute isn't kept.
+     */
+    public void restore(
+            final Day day,
+            final long now,
+            final long elapsedMinutes) {
+        advanceMinutes(now);
+        if (day.here().size() != DAY_MINUTES || day.upstream().size() != DAY_MINUTES
+                || day.blocked().size() != DAY_MINUTES || day.upstreamMicros().size() != DAY_MINUTES) {
+            return;
+        }
+        for (int i = 0; i < DAY_MINUTES; i++) {
+            final long minute = minute_ - elapsedMinutes - (DAY_MINUTES - 1 - i);
+            if (minute <= minute_ - DAY_MINUTES || minute > minute_) {
+                continue;
+            }
+            final int slot = minuteSlot(minute);
+            minutes_[Outcome.Series.HERE.ordinal()][slot] += day.here().get(i);
+            minutes_[Outcome.Series.UPSTREAM.ordinal()][slot] += day.upstream().get(i);
+            minutes_[Outcome.Series.BLOCKED.ordinal()][slot] += day.blocked().get(i);
+            // The minute under way keeps its own samples; one that has ended, its saved median.
+            if (minute < minute_ && day.upstreamMicros().get(i) != NONE) {
+                medianMicros_[slot] = day.upstreamMicros().get(i);
+            }
+        }
+    }
+
     public Snapshot snapshot(
             final long now) {
         advance(now);

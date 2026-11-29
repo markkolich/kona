@@ -125,6 +125,10 @@ public final class ConfigSummary {
                         setting("cache.max-ttl", "Kept at most", raw("cache.max-ttl"), "max-cache-ttl"),
                         setting("cache.negative", "Not-found answers cached", onOff(dns.isCacheNegative()),
                                 "no-negcache, when off"))),
+                new Section("Kept across restarts", ImmutableList.of(
+                        setting("state.dir", "Saved in", dns.getStateDir() == null ? "nowhere: off"
+                                : dns.getStateDir().toString(), null),
+                        setting("state.save-interval", "Saved every", raw("state.save-interval"), null))),
                 new Section("Rules", ImmutableList.of(
                         setting("rules.domain-needed", "Plain names never sent upstream",
                                 onOff(dns.getRules().domainNeeded()), "domain-needed"),

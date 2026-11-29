@@ -45,6 +45,7 @@ import kona.engine.dns.loop.NettyLoop;
 import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.ClientHistory;
 import kona.engine.metrics.RateMeter;
+import kona.engine.state.StateFile;
 import kona.engine.dns.resolve.Resolver;
 import kona.engine.dns.server.TcpFrontend;
 import kona.engine.dns.server.UdpFrontend;
@@ -63,6 +64,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -104,7 +106,8 @@ public final class DnsServer implements CuracaoComponent {
     private final TcpFrontend tcpFrontend_;
     private final Channel udp_;
     private final Channel tcp_;
-    private final ScheduledExecutorService hostsWatcher_;
+    private final ScheduledExecutorService background_;
+    private final Path stateDir_;
     private final Instant startedAt_ = Instant.now();
 
     private volatile HostsFile hostsFile_;
@@ -148,9 +151,12 @@ public final class DnsServer implements CuracaoComponent {
             log_ = new QueryLog(config.getQueryLogSize());
             rate_ = new RateMeter(NettyLoop.now());
             clients_ = new ClientHistory();
+            stateDir_ = config.getStateDir();
             resolver_ = new Resolver(config.getRules(), config.getHostsTtl().toSeconds(),
                     config.getUpstreamMaxPending(), config.getAllow(), forwarder_, cache_, log_, rate_, clients_,
                     hostsFile_.hosts());
+            // What was kept from before a restart, before anyone is answered.
+            restore();
             final UdpFrontend udpFrontend = new UdpFrontend(resolver_);
             tcpFrontend_ = new TcpFrontend(resolver_, config.getTcpIdleTimeout().toMillis(),
                     config.getTcpMaxConnections());
@@ -193,12 +199,17 @@ public final class DnsServer implements CuracaoComponent {
             throw e;
         }
 
-        hostsWatcher_ = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder()
-                .setNameFormat("kona-hosts").setDaemon(true).build());
+        // Re-reads the hosts file when it changes, and saves the state: one thread for both.
+        background_ = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder()
+                .setNameFormat("kona-background").setDaemon(true).build());
         final Duration interval = config.getHostsReloadInterval();
         if (!interval.isZero() && !interval.isNegative()) {
-            hostsWatcher_.scheduleWithFixedDelay(this::reloadIfChanged, interval.toMillis(), interval.toMillis(),
+            background_.scheduleWithFixedDelay(this::reloadIfChanged, interval.toMillis(), interval.toMillis(),
                     TimeUnit.MILLISECONDS);
+        }
+        if (stateDir_ != null) {
+            final long every = config.getStateSaveInterval().toMillis();
+            background_.scheduleWithFixedDelay(this::save, every, every, TimeUnit.MILLISECONDS);
         }
     }
 
@@ -361,16 +372,84 @@ public final class DnsServer implements CuracaoComponent {
 
     @Override
     public void destroy() throws Exception {
-        hostsWatcher_.shutdownNow();
         try {
             loop_.call(() -> {
                 udp_.close();
                 tcp_.close();
                 return null;
             }, CALL_TIMEOUT_MILLIS);
+            // Let a save under way finish, then save what's there now, once nothing more is asked.
+            background_.shutdown();
+            background_.awaitTermination(CALL_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+            save();
         } finally {
+            background_.shutdownNow();
             loop_.shutdown();
         }
+    }
+
+    /**
+     * Puts back the cache, the last 24 hours, the clients and the query log, if kept, each aged by
+     * the time since they were saved. Anything wrong with what was kept, and Kona starts afresh.
+     */
+    private void restore() {
+        if (stateDir_ == null) {
+            return;
+        }
+        final long started = System.nanoTime();
+        try {
+            final Optional<StateFile.Snapshot> saved = StateFile.read(stateDir_);
+            if (saved.isEmpty()) {
+                LOG.info("Nothing kept in {}: starting afresh", stateDir_);
+                return;
+            }
+            final StateFile.Snapshot state = saved.get();
+            final Instant now = Instant.now();
+            final long downMillis = Math.max(0L, Duration.between(state.savedAt(), now).toMillis());
+            final long elapsedMinutes = elapsed(state.savedAt(), now, RateMeter.MINUTE_MILLIS);
+            final long elapsedQuarters = elapsed(state.savedAt(), now, ClientHistory.QUARTER_MILLIS);
+            final int answers = loop_.call(() -> {
+                final long at = NettyLoop.now();
+                final int restored = cache_.restore(state.cache(), at, downMillis);
+                rate_.restore(state.day(), at, elapsedMinutes);
+                clients_.restore(state.clients(), at, elapsedQuarters);
+                log_.restore(state.queries());
+                return restored;
+            }, CALL_TIMEOUT_MILLIS);
+            LOG.info("Restored {} cached answers, {} clients, {} queries and the last 24 hours from {}, kept {} ago,"
+                    + " in {} ms", answers, state.clients().size(), state.queries().size(), stateDir_,
+                    Duration.ofMillis(downMillis), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+        } catch (final Exception e) {
+            LOG.warn("Couldn't restore what was kept in {} ({}): starting afresh", stateDir_, e.toString());
+        }
+    }
+
+    /**
+     * Saves the cache, the last 24 hours, the clients and the query log, if they're kept: copied on
+     * the event loop, written here.
+     */
+    private synchronized void save() {
+        if (stateDir_ == null) {
+            return;
+        }
+        try {
+            final StateFile.Snapshot state = loop_.call(() -> {
+                final long at = NettyLoop.now();
+                return new StateFile.Snapshot(Instant.now(), cache_.save(at), rate_.day(at), clients_.snapshots(at),
+                        log_.all());
+            }, CALL_TIMEOUT_MILLIS);
+            StateFile.write(stateDir_, state);
+        } catch (final Exception e) {
+            LOG.warn("Couldn't save to {}: {}", stateDir_, e.toString());
+        }
+    }
+
+    private static long elapsed(
+            final Instant then,
+            final Instant now,
+            final long bucketMillis) {
+        return Math.max(0L, Math.floorDiv(now.toEpochMilli(), bucketMillis) - Math.floorDiv(then.toEpochMilli(),
+                bucketMillis));
     }
 
 }

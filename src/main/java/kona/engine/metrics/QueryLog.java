@@ -107,6 +107,18 @@ public final class QueryLog {
     /**
      * The newest event's sequence number, or 0 before the first.
      */
+    /**
+     * Puts back what {@link #all} gave before a restart, keeping each query's sequence number, so
+     * the numbers carry on from where they were.
+     */
+    public void restore(
+            final List<QueryEvent> events) {
+        for (final QueryEvent event : events) {
+            ring_[(int) (event.seq() % ring_.length)] = event;
+            next_ = Math.max(next_, event.seq() + 1);
+        }
+    }
+
     public long newest() {
         return next_ - 1;
     }

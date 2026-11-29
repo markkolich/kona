@@ -200,6 +200,39 @@ public final class ClientHistory {
                 .map(e -> e.getValue().snapshot(client, now));
     }
 
+    /**
+     * Puts back clients as {@link #snapshots} gave them, {@code elapsedQuarters} ago (by the wall
+     * clock), each quarter hour that much further back and what's now older than 24 hours left out;
+     * their totals and when they were first and last seen as they were. In the order given, which
+     * was the order they were last heard from.
+     */
+    public void restore(
+            final List<Snapshot> clients,
+            final long now,
+            final long elapsedQuarters) {
+        for (final Snapshot saved : clients) {
+            if (saved.hereQuarters().size() != QUARTERS || saved.upstreamQuarters().size() != QUARTERS
+                    || saved.blockedQuarters().size() != QUARTERS) {
+                continue;
+            }
+            final Client client = new Client(now, saved.firstSeen());
+            client.lastSeen_ = saved.lastSeen();
+            client.totals_[Outcome.Series.HERE.ordinal()] = saved.here();
+            client.totals_[Outcome.Series.UPSTREAM.ordinal()] = saved.upstream();
+            client.totals_[Outcome.Series.BLOCKED.ordinal()] = saved.blocked();
+            for (int i = 0; i < QUARTERS; i++) {
+                final long quarter = client.quarter_ - elapsedQuarters - (QUARTERS - 1 - i);
+                if (quarter <= client.quarter_ - QUARTERS || quarter > client.quarter_) {
+                    continue;
+                }
+                client.quarters_[Outcome.Series.HERE.ordinal()][slot(quarter)] += saved.hereQuarters().get(i);
+                client.quarters_[Outcome.Series.UPSTREAM.ordinal()][slot(quarter)] += saved.upstreamQuarters().get(i);
+                client.quarters_[Outcome.Series.BLOCKED.ordinal()][slot(quarter)] += saved.blockedQuarters().get(i);
+            }
+            clients_.put(saved.client(), client);
+        }
+    }
+
     public int size() {
         return clients_.size();
     }

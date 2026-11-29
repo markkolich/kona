@@ -43,4 +43,10 @@ kona {
     rebind-ok-domains = ["kolich.local"]
   }
 
+  state {
+    # The cache, the last 24 hours, each client's history and the query log, kept across restarts
+    # and deploys in /run/kona (a RAM disk systemd makes for kona.service; gone on reboot).
+    dir = "/run/kona"
+  }
+
 }

@@ -72,4 +72,18 @@ public final class QueryLogTest {
         assertEquals(5L, log.all().get(2).seq());
     }
 
+    @Test
+    public void restoresQueriesAndCarriesOnTheirNumbers() {
+        final QueryLog before = new QueryLog(10);
+        for (int i = 0; i < 3; i++) {
+            before.add(Instant.EPOCH, "192.168.1.11", "UDP", "foobar.example.com", "A", Outcome.FORWARDED,
+                    "NOERROR", ImmutableList.of(), "192.0.2.53", 1_000L, null);
+        }
+        final QueryLog after = new QueryLog(10);
+        after.restore(before.all());
+        assertEquals(3, after.all().size());
+        assertEquals(4L, after.add(Instant.EPOCH, "192.168.1.11", "UDP", "foobar.example.com", "A",
+                Outcome.CACHED, "NOERROR", ImmutableList.of(), null, 100L, null).seq());
+    }
+
 }

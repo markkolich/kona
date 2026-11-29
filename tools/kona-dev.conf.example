@@ -20,4 +20,9 @@ kona {
     local-domains = ["foobar.local"]
   }
 
+  state {
+    # What Kona keeps across restarts (the cache, the charts, the clients, the query log).
+    dir = ${user.home}"/.kona"
+  }
+
 }

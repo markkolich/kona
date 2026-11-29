@@ -45,7 +45,14 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   `ResponseCache`, `QueryLog` and `RateMeter`, and the `Forwarder`. Sockets bind in the constructor, so a
   taken port fails startup. **All DNS state is confined to that one loop thread**: no locks; the HTTP API
   reads it through `DnsServer.call(...)`. The hosts file is read at startup and re-read by a watcher thread
-  (`kona.hosts.reload-interval`) when its mtime or size changes, then swapped in on the loop.
+  (`kona.hosts.reload-interval`) when its mtime or size changes, then swapped in on the loop. With
+  `kona.state.dir` set (`/run/kona` on the Pi, a RAM disk systemd keeps across restarts), the cache, the
+  24-hour history, `ClientHistory` and the `QueryLog` are saved there (`kona.state.json`, JSON readable with
+  jq, objects indented and arrays on one line) by `engine/state/StateFile` every
+  `kona.state.save-interval` and once more in `destroy()` (copied on the loop, written on the background
+  thread), and restored in the constructor before the sockets bind, aged by the wall-clock time since:
+  Kona's monotonic clock starts again with each process. A missing, foreign or other-version file means
+  starting afresh (`StateAcrossRestartsTest`).
 - `engine/` is the DNS server itself, free of Curacao, Jetty and config; `components/` and `controllers/`
   wire it into the app.
   - `engine/dns/server/`: `UdpFrontend` and `TcpFrontend`. Netty's codec (`netty-codec-dns`) decodes client

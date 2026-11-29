@@ -26,10 +26,13 @@
 
 package kona.engine.dns.cache;
 
+import com.google.common.collect.ImmutableList;
+import kona.engine.dns.DnsWireException;
 import kona.engine.dns.Message;
 import kona.engine.dns.Rcodes;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 
@@ -100,6 +103,22 @@ public final class ResponseCache {
      * @param stored answers it took
      * @param evicted answers dropped to make room before they expired
      */
+    /**
+     * A cached answer, as {@link #save} gives it for {@link #restore} after a restart.
+     *
+     * @param key what it answers
+     * @param message the answer as cached, its TTLs as they were stored
+     * @param ageMillis how long it had been cached
+     * @param remainingMillis how long it had left
+     */
+    public record Saved(
+            Key key,
+            byte[] message,
+            long ageMillis,
+            long remainingMillis) {
+
+    }
+
     public record Stats(
             int size,
             int capacity,
@@ -206,6 +225,50 @@ public final class ResponseCache {
         entries_.put(key, new Entry(stored.withId(0), now, now + lifetime.getAsLong() * MILLIS_PER_SECOND));
         stored_++;
         return true;
+    }
+
+    /**
+     * Every answer not yet expired, least recently used first.
+     */
+    public List<Saved> save(
+            final long now) {
+        final ImmutableList.Builder<Saved> saved = ImmutableList.builderWithExpectedSize(entries_.size());
+        // Iterating doesn't reorder an access-ordered map; get() would.
+        for (final Map.Entry<Key, Entry> e : entries_.entrySet()) {
+            final Entry entry = e.getValue();
+            if (now < entry.expiresMillis()) {
+                saved.add(new Saved(e.getKey(), entry.message().toBytes(), now - entry.storedMillis(),
+                        entry.expiresMillis() - now));
+            }
+        }
+        return saved.build();
+    }
+
+    /**
+     * Puts back what {@link #save} gave, Kona having been down {@code downMillis} since: each answer
+     * that much older, and gone if it has since expired.
+     *
+     * @return how many answers were put back
+     */
+    public int restore(
+            final List<Saved> saved,
+            final long now,
+            final long downMillis) {
+        int restored = 0;
+        for (final Saved s : saved) {
+            final long remaining = s.remainingMillis() - downMillis;
+            if (remaining <= 0L || capacity_ <= 0) {
+                continue;
+            }
+            try {
+                entries_.put(s.key(), new Entry(Message.parse(s.message()), now - s.ageMillis() - downMillis,
+                        now + remaining));
+                restored++;
+            } catch (final DnsWireException e) {
+                // Not an answer Kona can read: left out.
+            }
+        }
+        return restored;
     }
 
     public void clear() {
