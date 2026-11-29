@@ -1,0 +1,20 @@
+# A hosts file for the tests, shaped like a DNS server's: the LAN's names, then a blocklist.
+127.0.0.1 localhost
+::1 localhost
+
+# The LAN
+192.168.1.10 foobar.home.foobar foobar
+192.168.1.11 laptop.home.foobar laptop
+192.168.1.12 dual.home.foobar
+fd00::12 dual.home.foobar
+192.168.1.13 Printer.Home.Foobar.   # mixed case, a trailing dot and a comment
+
+# Blocklist
+0.0.0.0 ads.example.com
+0.0.0.0 tracker.example.net
+:: ipv6-ads.example.com
+
+# Lines Kona skips, and a bad name next to a good one
+not-an-address foobar.example.com
+10.9.9.9
+10.0.0.1 bad_name! good.example.org

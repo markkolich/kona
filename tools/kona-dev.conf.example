@@ -1,0 +1,23 @@
+include "application"
+
+# An example development config: copy it to ~/kona-dev.conf, which the IntelliJ run configuration
+# "kona-dev (localhost:8080)" loads (-Dconfig.file=~/kona-dev.conf), and keep that copy out of source
+# control. DNS on 127.0.0.1:1053 (application.conf's default), so no root is needed:
+#
+#   dig -p 1053 @127.0.0.1 example.com
+#   open http://localhost:8080/kona/
+kona {
+
+  dev-mode = true
+
+  upstream {
+    # Your NextDNS profile's linked IPs (NextDNS knows the profile by the public IP it's asked
+    # from), or any resolvers you like.
+    servers = ["192.0.2.1", "192.0.2.2"]
+  }
+
+  rules {
+    local-domains = ["foobar.local"]
+  }
+
+}

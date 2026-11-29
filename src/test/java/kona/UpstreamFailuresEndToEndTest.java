@@ -1,0 +1,142 @@
+/*
+ * Copyright (c) 2026 Mark S. Kolich
+ * https://mark.koli.ch
+ *
+ * Permission is hereby granted, free of charge, to any person
+ * obtaining a copy of this software and associated documentation
+ * files (the "Software"), to deal in the Software without
+ * restriction, including without limitation the rights to use,
+ * copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following
+ * conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+ * OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+ * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package kona;
+
+import com.google.common.collect.ImmutableList;
+import io.netty.handler.codec.dns.DnsResponse;
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Arrays;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Two upstream servers, every question to both at once (dnsmasq's all-servers): the first good
+ * answer wins, a bad one only if nothing better comes, and SERVFAIL if neither answers in time.
+ * Answers that didn't come from the server asked, or don't match the question, are ignored.
+ */
+public final class UpstreamFailuresEndToEndTest extends AbstractEndToEndTest {
+
+    public UpstreamFailuresEndToEndTest() {
+        super("kona-test.conf");
+    }
+
+    @Override
+    protected int upstreams() {
+        return 2;
+    }
+
+    private FakeUpstream second() {
+        return upstreams_.get(1);
+    }
+
+    @Test
+    public void asksEveryServerAndTakesTheFirstAnswer() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.none());
+        second().setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.70")), ImmutableList.of())));
+        final DnsResponse response = udp(TestDns.query(70, "either.example.com", TestDns.A));
+        try {
+            assertEquals(ImmutableList.of("192.0.2.70"), TestDns.answers(response));
+        } finally {
+            response.release();
+        }
+        assertEquals(1L, upstream_.count("either.example.com"));
+        assertEquals(1L, second().count("either.example.com"));
+    }
+
+    @Test
+    public void prefersAGoodAnswerToAQuickFailure() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.SERVFAIL, false,
+                ImmutableList.of(), ImmutableList.of())));
+        second().setBehavior(q -> FakeUpstream.Reply.later(FakeUpstream.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.71")), ImmutableList.of()), 200L));
+        final DnsResponse response = udp(TestDns.query(71, "flaky.example.com", TestDns.A));
+        try {
+            assertEquals(TestDns.NOERROR, response.code().intValue());
+            assertEquals(ImmutableList.of("192.0.2.71"), TestDns.answers(response));
+        } finally {
+            response.release();
+        }
+    }
+
+    @Test
+    public void answersServfailWhenNoServerAnswersInTime() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.none());
+        second().setBehavior(q -> FakeUpstream.Reply.none());
+        final long start = System.nanoTime();
+        final DnsResponse response = udp(TestDns.query(72, "silent.example.com", TestDns.A));
+        try {
+            assertEquals(TestDns.SERVFAIL, response.code().intValue());
+        } finally {
+            response.release();
+        }
+        assertTrue(System.nanoTime() - start >= 900_000_000L, "after upstream.timeout (1s)");
+        assertEquals("failed", lastQuery().path("outcome").asText());
+        // Not cached: the next one asks again.
+        udp(TestDns.query(73, "silent.example.com", TestDns.A)).release();
+        assertEquals(2L, upstream_.count("silent.example.com"));
+    }
+
+    @Test
+    public void ignoresForgedAndMismatchedAnswers() throws Exception {
+        second().setBehavior(q -> FakeUpstream.Reply.none());
+        upstream_.setBehavior(q -> {
+            try {
+                // A forgery with the right ID from another port, and an answer from the server
+                // itself to a different question, before the real answer.
+                final byte[] good = FakeUpstream.answer(q, TestDns.NOERROR, false,
+                        ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.72")), ImmutableList.of());
+                final byte[] forged = FakeUpstream.answer(q, TestDns.NOERROR, false,
+                        ImmutableList.of(FakeUpstream.ipv4(300, "203.0.113.66")), ImmutableList.of());
+                FakeUpstream.forge(forged, q.from());
+                final byte[] otherQuestion = Arrays.copyOf(forged, forged.length);
+                // The question's first label, "real", becomes "fake".
+                otherQuestion[13] = 'f';
+                otherQuestion[14] = 'a';
+                otherQuestion[15] = 'k';
+                otherQuestion[16] = 'e';
+                upstream_.sendFromServer(otherQuestion, q.from());
+                return FakeUpstream.Reply.later(good, 100L);
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        final DnsResponse response = udp(TestDns.query(74, "real.example.com", TestDns.A));
+        try {
+            assertEquals(ImmutableList.of("192.0.2.72"), TestDns.answers(response));
+        } finally {
+            response.release();
+        }
+        final String rejected = getJson("/diagnostics").path("upstreams").get(0).path("rejected").asText();
+        assertEquals("1", rejected, "the mismatched answer from the server; the forgery never reached it");
+    }
+
+}

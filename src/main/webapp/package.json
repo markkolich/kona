@@ -1,0 +1,19 @@
+{
+  "name": "kona-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The Vue front end for Kona's pages, built by Vite into static/app.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "vue": "3.5.44",
+    "vue-router": "5.4.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.0.10",
+    "vite": "8.3.5"
+  }
+}

@@ -1,0 +1,328 @@
+/*
+ * Copyright (c) 2026 Mark S. Kolich
+ * https://mark.koli.ch
+ *
+ * Permission is hereby granted, free of charge, to any person
+ * obtaining a copy of this software and associated documentation
+ * files (the "Software"), to deal in the Software without
+ * restriction, including without limitation the rights to use,
+ * copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following
+ * conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+ * OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+ * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package kona.components.views;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Maps;
+import com.google.common.net.InetAddresses;
+import com.kolich.buildversion.BuildVersion;
+import curacao.annotations.Component;
+import curacao.annotations.Injectable;
+import kona.components.dns.DnsServer;
+import kona.engine.dns.cache.ResponseCache;
+import kona.engine.dns.Names;
+import kona.engine.dns.RecordTypes;
+import kona.engine.hosts.EtcHosts;
+import kona.engine.dns.loop.NettyLoop;
+import kona.engine.metrics.Outcome;
+import kona.engine.metrics.QueryLog;
+import kona.engine.metrics.RateMeter;
+import kona.engine.dns.resolve.Resolver;
+import kona.engine.dns.upstream.Forwarder;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/**
+ * Builds each page's {@link View} record from the {@link DnsServer}: reads what it needs on the
+ * DNS loop in one go, then formats it on the caller's thread.
+ */
+@Component
+public final class Views {
+
+    private static final DateTimeFormatter QUERY_TIME = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
+            .withZone(ZoneId.systemDefault());
+    private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("MMM d HH:mm:ss", Locale.US)
+            .withZone(ZoneId.systemDefault());
+
+    private static final int RECENT = 12;
+    private static final int TOP = 10;
+    private static final int MAX_QUERIES = 500;
+
+    private final DnsServer dns_;
+
+    @Injectable
+    public Views(
+            final DnsServer dns) {
+        dns_ = dns;
+    }
+
+    private record OverviewData(
+            Resolver.Counters counters,
+            RateMeter.Snapshot rate,
+            List<QueryLog.QueryEvent> events,
+            EtcHosts hosts) {
+
+    }
+
+    public View.Overview overview() throws Exception {
+        final OverviewData data = dns_.call(() -> new OverviewData(dns_.getResolver().counters(),
+                dns_.getRate().snapshot(NettyLoop.now()), dns_.getLog().all(), dns_.getResolver().getHosts()));
+        final Resolver.Counters counters = data.counters();
+        final long queries = counters.queries();
+        final long here = counters.count(Outcome.HOSTS) + counters.count(Outcome.CACHED)
+                + counters.count(Outcome.LOCAL);
+        final long blockedHere = counters.count(Outcome.BLOCKED);
+        final long blockedUpstream = counters.count(Outcome.BLOCKED_UPSTREAM);
+        final List<Long> forwarded = data.events().stream()
+                .filter(e -> e.outcome() == Outcome.FORWARDED)
+                .map(QueryLog.QueryEvent::micros)
+                .sorted()
+                .collect(ImmutableList.toImmutableList());
+        final String answeredHere = "hosts file, cache and local names, since " + WHEN.format(dns_.getStartedAt());
+        final String perSecond = String.format(Locale.US, "%.1f a second now", data.rate().perSecond());
+        final String blocked = Formats.count(blockedHere) + " by the hosts file, " + Formats.count(blockedUpstream)
+                + " upstream";
+        final String median = forwarded.isEmpty() ? "–" : Formats.latency(forwarded.get(forwarded.size() / 2));
+        final String medianOf = forwarded.isEmpty() ? "nothing forwarded yet"
+                : "median of the last " + Formats.count(forwarded.size()) + " forwarded";
+        final List<View.Tile> tiles = ImmutableList.of(
+                new View.Tile("Queries, last minute", Formats.count(data.rate().lastMinute()), "", perSecond),
+                new View.Tile("Answered here", Formats.share(here, queries), "", answeredHere),
+                new View.Tile("Blocked", Formats.share(blockedHere + blockedUpstream, queries), "", blocked),
+                new View.Tile("Upstream", median, "", medianOf));
+
+        final List<QueryLog.QueryEvent> events = data.events();
+        final List<View.Query> recent = events.subList(Math.max(0, events.size() - RECENT), events.size())
+                .reversed().stream()
+                .map(e -> query(e, data.hosts()))
+                .collect(ImmutableList.toImmutableList());
+        final ImmutableList.Builder<String> warnings = ImmutableList.builder();
+        final String error = dns_.getHostsFile().error();
+        if (error != null) {
+            warnings.add("The hosts file " + dns_.getConfig().getHostsFile() + " " + error
+                    + ": every query is forwarded.");
+        }
+        return new View.Overview(tiles, recent,
+                "the last " + Formats.count(events.size()) + " queries",
+                top(events, QueryLog.QueryEvent::name, e -> true, null),
+                top(events, QueryLog.QueryEvent::name,
+                        e -> e.outcome() == Outcome.BLOCKED || e.outcome() == Outcome.BLOCKED_UPSTREAM, null),
+                top(events, QueryLog.QueryEvent::client, e -> true, data.hosts()),
+                warnings.build());
+    }
+
+    public RateMeter.Live rate() throws Exception {
+        return dns_.call(() -> dns_.getRate().live(NettyLoop.now()));
+    }
+
+    private record QueriesData(
+            long newest,
+            List<QueryLog.QueryEvent> events,
+            EtcHosts hosts) {
+
+    }
+
+    /**
+     * The queries after {@code after}, oldest first; the newest {@code limit} of them.
+     */
+    public View.Queries queries(
+            final long after,
+            final int limit) throws Exception {
+        final int bounded = Math.max(1, Math.min(MAX_QUERIES, limit));
+        final QueriesData data = dns_.call(() -> new QueriesData(dns_.getLog().newest(),
+                dns_.getLog().after(after, bounded), dns_.getResolver().getHosts()));
+        return new View.Queries(data.newest(), data.events().stream()
+                .map(e -> query(e, data.hosts()))
+                .collect(ImmutableList.toImmutableList()));
+    }
+
+    public View.HostsFile hosts() {
+        final DnsServer.HostsFile file = dns_.getHostsFile();
+        final EtcHosts.Stats stats = file.hosts().stats();
+        final Duration interval = dns_.getConfig().getHostsReloadInterval();
+        final ImmutableList.Builder<View.Row> rows = ImmutableList.builder();
+        rows.add(new View.Row("Names", Formats.count(stats.names())));
+        rows.add(new View.Row("Blocked names", Formats.count(stats.blockedNames()) + " ("
+                + Formats.share(stats.blockedNames(), stats.names()) + ")"));
+        rows.add(new View.Row("Lines", Formats.count(stats.lines())));
+        if (stats.skippedLines() + stats.skippedNames() > 0) {
+            rows.add(new View.Row("Skipped", Formats.count(stats.skippedLines()) + " lines and "
+                    + Formats.count(stats.skippedNames()) + " names that couldn't be read"));
+        }
+        if (file.modified() != null) {
+            rows.add(new View.Row("Last changed", WHEN.format(file.modified())));
+            rows.add(new View.Row("Size", Formats.count(file.size()) + " bytes"));
+        }
+        rows.add(new View.Row("Read", WHEN.format(file.readAt()) + ", in " + file.millis() + " ms"));
+        rows.add(new View.Row("Answers' TTL", Formats.duration(dns_.getConfig().getHostsTtl())));
+        return new View.HostsFile(dns_.getConfig().getHostsFile().toString(), rows.build(),
+                interval.isZero() || interval.isNegative() ? "never: changes need a restart"
+                        : "every " + Formats.duration(interval) + "; changes apply without a restart",
+                file.error());
+    }
+
+    /**
+     * How Kona would answer {@code name}'s {@code type} records now.
+     */
+    public View.Lookup lookup(
+            final String name,
+            final int type) throws Exception {
+        final String normalized = Names.normalize(name.trim());
+        final Resolver.Preview preview = dns_.call(() -> dns_.getResolver().preview(normalized, type));
+        final String upstreams = String.join(", ", dns_.getUpstreams().stream().map(Formats::server).toList());
+        final String detail = preview.outcome() == Outcome.FORWARDED
+                ? preview.detail() + " (" + upstreams + ")"
+                : preview.detail();
+        return new View.Lookup(normalized, RecordTypes.name(type), preview.outcome().getId(),
+                preview.outcome().getLabel(), detail, preview.answers());
+    }
+
+    private record DiagnosticsData(
+            Resolver.Counters counters,
+            ResponseCache.Stats cache,
+            List<Forwarder.ServerStats.Snapshot> upstreams,
+            int open,
+            long refused,
+            long logged,
+            int logCapacity) {
+
+    }
+
+    public View.Diagnostics diagnostics() throws Exception {
+        final DiagnosticsData data = dns_.call(() -> new DiagnosticsData(dns_.getResolver().counters(),
+                dns_.getCache().stats(), dns_.getForwarder().stats(), dns_.getTcpFrontend().getOpen(),
+                dns_.getTcpFrontend().getRefused(), dns_.getLog().newest(), dns_.getLog().capacity()));
+        final BuildVersion build = BuildVersion.getInstance();
+        final String up = Formats.duration(Duration.between(dns_.getStartedAt(), Instant.now())) + ", since "
+                + WHEN.format(dns_.getStartedAt());
+        final String listening = Formats.address(dns_.getUdpAddress()) + " (UDP), "
+                + Formats.address(dns_.getTcpAddress()) + " (TCP)";
+        final String connections = data.open() + " open, " + Formats.count(data.refused()) + " refused";
+        final String logged = Formats.count(Math.min(data.logged(), data.logCapacity())) + " of "
+                + Formats.count(data.logCapacity()) + " kept";
+        final String java = System.getProperty("java.runtime.version", System.getProperty("java.version"));
+        final List<View.Row> server = ImmutableList.of(
+                new View.Row("Version", build.getVersion() + " (" + build.getBuildNumber() + ")"),
+                new View.Row("Up", up),
+                new View.Row("Listening", listening),
+                new View.Row("Socket transport", dns_.getTransport()),
+                new View.Row("TCP connections", connections),
+                new View.Row("Query log", logged),
+                new View.Row("Java", java));
+
+        final Resolver.Counters counters = data.counters();
+        final long queries = counters.queries();
+        final ImmutableList.Builder<View.Row> rows = ImmutableList.builder();
+        rows.add(new View.Row("Queries", Formats.count(queries) + " (" + Formats.count(counters.udp()) + " UDP, "
+                + Formats.count(counters.tcp()) + " TCP)"));
+        for (final Outcome outcome : Outcome.values()) {
+            final long count = counters.count(outcome);
+            rows.add(new View.Row(capitalize(outcome.getLabel()), Formats.count(count) + " ("
+                    + Formats.share(count, queries) + ")"));
+        }
+        rows.add(new View.Row("Not a query (dropped)", Formats.count(counters.malformed())));
+        rows.add(new View.Row("Waiting on upstream", String.valueOf(counters.pending())));
+
+        final ResponseCache.Stats cache = data.cache();
+        final String hits = Formats.count(cache.hits()) + " (" + Formats.share(cache.hits(),
+                cache.hits() + cache.misses()) + ")";
+        final List<View.Row> cacheRows = ImmutableList.of(
+                new View.Row("Answers held", Formats.count(cache.size()) + " of " + Formats.count(cache.capacity())),
+                new View.Row("Hits", hits),
+                new View.Row("Misses", Formats.count(cache.misses())),
+                new View.Row("Stored", Formats.count(cache.stored())),
+                new View.Row("Evicted early", Formats.count(cache.evicted())));
+
+        final List<View.Upstream> upstreams = data.upstreams().stream()
+                .map(Views::upstream)
+                .collect(ImmutableList.toImmutableList());
+        return new View.Diagnostics(server, rows.build(), cacheRows, upstreams);
+    }
+
+    private static View.Upstream upstream(
+            final Forwarder.ServerStats.Snapshot u) {
+        final String won = Formats.count(u.won()) + " (" + Formats.share(u.won(), u.sent()) + ")";
+        final String rtt = u.smoothedMicros() < 0 ? "–" : Formats.latency(u.smoothedMicros());
+        return new View.Upstream(Formats.server(u.server()), Formats.count(u.sent()), won, Formats.count(u.errors()),
+                Formats.count(u.timeouts()), Formats.count(u.rejected()), Formats.count(u.tcp()), rtt);
+    }
+
+    private View.Query query(
+            final QueryLog.QueryEvent event,
+            final EtcHosts hosts) {
+        return new View.Query(event.seq(), QUERY_TIME.format(event.time()), event.client(),
+                clientName(event.client(), hosts), event.transport(), event.name(), event.type(),
+                event.outcome().getId(), event.outcome().getLabel(), event.rcode(), event.answers(),
+                event.upstream(), Formats.latency(event.micros()), event.detail());
+    }
+
+    /**
+     * The client's name in the hosts file, without a local domain ("bytesize", not
+     * "bytesize.kolich.local"), or null.
+     */
+    private String clientName(
+            final String client,
+            final EtcHosts hosts) {
+        // Never a lookup: the log holds literals, and anything else isn't a client's address.
+        if (!InetAddresses.isInetAddress(client)) {
+            return null;
+        }
+        return hosts.nameOf(InetAddresses.forString(client))
+                .map(name -> {
+                    final String domain = dns_.getConfig().getRules().localDomainOf(name);
+                    return domain != null && name.length() > domain.length()
+                            ? name.substring(0, name.length() - domain.length() - 1) : name;
+                })
+                .orElse(null);
+    }
+
+    private List<View.Top> top(
+            final List<QueryLog.QueryEvent> events,
+            final Function<QueryLog.QueryEvent, String> key,
+            final Predicate<QueryLog.QueryEvent> filter,
+            final EtcHosts clientNames) {
+        final Map<String, Long> counts = Maps.newHashMap();
+        for (final QueryLog.QueryEvent event : events) {
+            if (filter.test(event)) {
+                counts.merge(key.apply(event), 1L, Long::sum);
+            }
+        }
+        final long total = events.size();
+        return counts.entrySet().stream()
+                .sorted(Map.Entry.<String, Long>comparingByValue(Comparator.reverseOrder())
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .limit(TOP)
+                .map(e -> new View.Top(e.getKey(), clientNames == null ? null : clientName(e.getKey(), clientNames),
+                        e.getValue(), Formats.share(e.getValue(), total)))
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    private static String capitalize(
+            final String label) {
+        return label.isEmpty() ? label : Character.toUpperCase(label.charAt(0)) + label.substring(1);
+    }
+
+}

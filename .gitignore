@@ -1,0 +1,26 @@
+*.class
+
+# Package Files #
+*.war
+*.ear
+*.jar
+
+.project
+.classpath
+.cache
+.idea
+target
+bin
+dist
+*.iml
+*.ipr
+*.iws
+.DS_Store
+
+# Server certificates and private keys; never commit these.
+certs/
+
+# Front end: the Maven-installed Node, npm packages, and Vite's build output.
+src/main/webapp/node
+src/main/webapp/node_modules
+src/main/webapp/static/app

@@ -1,0 +1,192 @@
+/*
+ * Copyright (c) 2026 Mark S. Kolich
+ * https://mark.koli.ch
+ *
+ * Permission is hereby granted, free of charge, to any person
+ * obtaining a copy of this software and associated documentation
+ * files (the "Software"), to deal in the Software without
+ * restriction, including without limitation the rights to use,
+ * copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following
+ * conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+ * OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+ * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package kona;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.google.common.collect.ImmutableList;
+import com.google.common.net.HttpHeaders;
+import com.kolich.buildversion.BuildVersion;
+import io.netty.channel.epoll.Epoll;
+import kona.engine.metrics.RateMeter;
+import org.junit.jupiter.api.Test;
+
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The pages: one HTML page for every path outside the API, on which the Vue front end draws the
+ * overview, the live queries, the hosts file, the configuration and diagnostics from the JSON API.
+ */
+public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
+
+    /**
+     * Where {@code vite build} writes its manifest; absent when the front end build was skipped.
+     */
+    private static final String VITE_MANIFEST = "src/main/webapp/static/app/manifest.json";
+
+    private static final Pattern MODULE_SCRIPT =
+            Pattern.compile("<script type=\"module\" src=\"(/kona/static/app/assets/[^\"]+\\.js)\">");
+    private static final Pattern STYLESHEET =
+            Pattern.compile("<link rel=\"stylesheet\" href=\"(/kona/static/app/assets/[^\"]+\\.css)\">");
+
+    public StatusPagesEndToEndTest() {
+        super("kona-test.conf");
+    }
+
+    @Test
+    public void everyPathOutsideTheApiGetsTheIndexPage() throws Exception {
+        for (final String path : ImmutableList.of("/", "/queries", "/hosts", "/config", "/diagnostics", "/foobar")) {
+            final HttpResponse<String> page = getPage(path);
+            assertEquals(200, page.statusCode(), path);
+            assertTrue(page.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElse("").startsWith("text/html"), path);
+            assertTrue(page.body().contains("<title>Kona DNS</title>"), path);
+            assertTrue(page.body().contains("<div id=\"app\" data-context-path=\"/kona\""), path);
+            assertTrue(page.body().contains("data-build-number=\"" + BuildVersion.getInstance().getBuildNumber()
+                    + "\""), path);
+        }
+        assertFalse(get("/foobar").body().contains("id=\"app\""), "the API isn't the page");
+        assertEquals(404, getPage("/static/foobar.js").statusCode());
+    }
+
+    @Test
+    public void theIndexPageLoadsTheBuiltFrontEnd() throws Exception {
+        final String page = getPage("/").body();
+        if (!Files.exists(Paths.get(VITE_MANIFEST))) {
+            assertTrue(page.contains("The front end has not been built"), page);
+            return;
+        }
+        final Matcher script = MODULE_SCRIPT.matcher(page);
+        assertTrue(script.find(), page);
+        final HttpResponse<String> bundle = getPage(script.group(1).substring("/kona".length()));
+        assertEquals(200, bundle.statusCode());
+        assertTrue(bundle.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElse("").contains("javascript"));
+        final Matcher stylesheet = STYLESHEET.matcher(page);
+        assertTrue(stylesheet.find(), page);
+        assertEquals(200, getPage(stylesheet.group(1).substring("/kona".length())).statusCode());
+    }
+
+    @Test
+    public void tailsQueriesAfterTheNewestSeen() throws Exception {
+        udp(TestDns.query(1, "foobar.home.foobar", TestDns.A)).release();
+        final JsonNode first = getJson("/queries");
+        final long newest = first.path("newest").asLong();
+        assertTrue(newest >= 1L);
+        final JsonNode query = first.path("queries").get(first.path("queries").size() - 1);
+        assertEquals(newest, query.path("seq").asLong(), "oldest first, the newest last");
+        assertEquals("foobar.home.foobar", query.path("name").asText());
+        assertEquals("A", query.path("type").asText());
+        assertEquals("hosts", query.path("outcome").asText());
+        assertEquals("hosts file", query.path("outcomeLabel").asText());
+        assertEquals("localhost", query.path("clientName").asText(), "the client's name from the hosts file");
+        assertEquals("UDP", query.path("transport").asText());
+        assertTrue(query.path("time").asText().matches("\\d\\d:\\d\\d:\\d\\d"));
+
+        assertEquals(0, getJson("/queries?after=" + newest).path("queries").size(), "nothing new");
+        udp(TestDns.query(2, "laptop.home.foobar", TestDns.A)).release();
+        udp(TestDns.query(3, "ads.example.com", TestDns.A)).release();
+        final JsonNode next = getJson("/queries?after=" + newest);
+        assertEquals(2, next.path("queries").size());
+        assertEquals("ads.example.com", next.path("queries").get(1).path("name").asText());
+        assertEquals(newest + 2, next.path("newest").asLong());
+        assertEquals(1, getJson("/queries?after=0&limit=1").path("queries").size(), "the newest, at most limit");
+    }
+
+    /**
+     * On Linux (the DNS server, or a container: see CLAUDE.md) the sockets run on epoll, as Espresso's do.
+     */
+    @Test
+    public void usesEpollWhereItIsAvailable() throws Exception {
+        final String transport = getJson("/status").path("transport").asText();
+        assertEquals(Epoll.isAvailable() ? "epoll (recvmmsg, sendmmsg)" : "nio", transport);
+    }
+
+    @Test
+    public void everyOtherPageServesItsViewAsJson() throws Exception {
+        udp(TestDns.query(10, "ads.example.com", TestDns.A)).release();
+        final JsonNode overview = getJson("/overview");
+        final ImmutableList.Builder<String> tiles = ImmutableList.builder();
+        overview.path("tiles").forEach(tile -> tiles.add(tile.path("label").asText()));
+        assertEquals(ImmutableList.of("Queries, last minute", "Answered here", "Blocked", "Upstream"), tiles.build());
+        assertEquals("ads.example.com", overview.path("recent").get(0).path("name").asText(), "newest first");
+        assertEquals("ads.example.com", overview.path("topBlocked").get(0).path("name").asText());
+        assertTrue(overview.path("topClients").get(0).path("count").asLong() >= 1L);
+
+        final JsonNode rate = getJson("/rate");
+        assertEquals(RateMeter.LIVE_SECONDS, rate.path("here").size());
+        assertEquals(RateMeter.LIVE_SECONDS, rate.path("upstream").size());
+        assertEquals(RateMeter.LIVE_SECONDS, rate.path("blocked").size());
+        assertTrue(rate.path("second").isNumber());
+
+        final JsonNode hosts = getJson("/hosts");
+        assertTrue(hosts.path("file").asText().endsWith(".txt"));
+        assertTrue(hosts.toString().contains("\"Blocked names\""));
+
+        final JsonNode config = getJson("/config");
+        assertTrue(config.toString().contains("\"kona.rules.domain-needed\""));
+        assertTrue(config.toString().contains("\"dnsmasq\":\"domain-needed\""));
+
+        final JsonNode diagnostics = getJson("/diagnostics");
+        assertEquals(1, diagnostics.path("upstreams").size());
+        assertTrue(diagnostics.path("server").size() > 0);
+        assertTrue(diagnostics.path("cache").size() > 0);
+    }
+
+    @Test
+    public void looksNamesUpWithoutAskingAnyone() throws Exception {
+        assertEquals("hosts", getJson("/lookup?name=Foobar.home.foobar").path("outcome").asText());
+        assertEquals("192.168.1.10", getJson("/lookup?name=foobar.home.foobar").path("answers").get(0).asText());
+        assertEquals("blocked", getJson("/lookup?name=ads.example.com&type=aaaa").path("outcome").asText());
+        assertEquals("local", getJson("/lookup?name=nothere.home.foobar").path("outcome").asText());
+        final JsonNode forwarded = getJson("/lookup?name=lookup.example.com&type=HTTPS");
+        assertEquals("forwarded", forwarded.path("outcome").asText());
+        assertEquals("HTTPS", forwarded.path("type").asText());
+        assertTrue(forwarded.path("detail").asText().contains("127.0.0.1"), "names the upstream");
+        assertEquals(0L, upstream_.queries().size(), "asked no one");
+        assertEquals(400, get("/lookup").statusCode());
+        assertEquals(400, get("/lookup?name=example.com&type=FOOBAR").statusCode());
+    }
+
+    @Test
+    public void servesStaticFiles() throws Exception {
+        final HttpResponse<String> robots = getPage("/static/robots.txt");
+        assertEquals(200, robots.statusCode());
+        assertEquals("public,max-age=3600", robots.headers().firstValue(HttpHeaders.CACHE_CONTROL).orElse(""));
+        final HttpResponse<String> directory = getPage("/static/");
+        assertTrue(directory.statusCode() >= 400, "directory: " + directory.statusCode());
+        final HttpResponse<String> outside = getPage("/static/%2e%2e/templates/index.ftl");
+        assertTrue(outside.statusCode() >= 400, "outside: " + outside.statusCode());
+        assertFalse(outside.body().contains("<#--"));
+    }
+
+}

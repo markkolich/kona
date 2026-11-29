@@ -1,0 +1,140 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code when working with this repository.
+
+## Project Overview
+
+Kona: a DNS server for the home network, replacing dnsmasq on the Pi. Java 21, Curacao 8.1.0 on
+Jetty 12 (EE11), Netty 4.2 for all DNS I/O, single fat JAR, following the same bootstrap and build pattern
+as `~/workspace/espresso-vpn` and `~/workspace/onyx`. It answers names in `/etc/hosts` (the LAN's names and
+the StevenBlack blocklist) itself, forwards everything else to NextDNS, and serves a Vue control panel that
+shows every query live.
+
+## Build & Run Commands
+
+```bash
+mvn clean package                 # → dist/kona-0.1-runnable.jar (runs tests, checkstyle, PMD, Vite build)
+mvn test                          # end-to-end tests boot the full stack against fake upstream servers
+mvn test -Dtest=ForwardingEndToEndTest
+mvn test -Dskip.installnodenpm -Dskip.npm   # backend only, no front end build
+# The suite on Linux aarch64 (as the Pi), so it runs on epoll: macOS is always NIO.
+docker run --rm -v ~/.m2:/root/.m2 -v "$PWD":/src:ro maven:3.9-eclipse-temurin-21 bash -c \
+  'mkdir /work && cd /src && tar --exclude=./src/main/webapp/node --exclude=./src/main/webapp/node_modules \
+  --exclude=./target --exclude=./dist -cf - . | tar -C /work -xf - && cd /work && mvn -o test -Dskip.installnodenpm -Dskip.npm'
+java -Dconfig.file=$HOME/kona-dev.conf -jar dist/kona-0.1-runnable.jar
+dig -p 1053 @127.0.0.1 example.com
+open http://localhost:8080/kona/
+cd src/main/webapp && PATH="$PWD/node:$PATH" npm run dev   # Vite dev server (HMR) on :5173
+```
+
+With the dev server running, start Kona with `-Dkona.vite.dev-server=http://localhost:5173` and the pages
+load from it with hot module replacement.
+
+IntelliJ run configurations are shared in `.run/`: `kona-dev (localhost:8080)` and `All in kona`. The first
+loads `~/kona-dev.conf` (DNS on 127.0.0.1:1053, forwarding to NextDNS), kept out of the repo because it names
+the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting point.
+
+## Architecture
+
+- `Application` builds Jetty with curacao-jetty12-server's `CuracaoJettyServer.Builder` (context `/kona`);
+  Curacao then builds every `@Component` under the `kona` boot-package. Port 8080 by default, 8084 on the Pi
+  (`--port`, in `tools/kona.service`).
+- `components/dns/DnsServer` owns everything DNS: one single-threaded Netty loop (`engine/dns/loop/NettyLoop`,
+  as in Espresso: Netty's native epoll on 64-bit Linux, which the Pi's 64-bit JVM is, else NIO; the startup
+  log and `/status` say which), the UDP and TCP listeners on `kona.dns.bind`, the `Resolver`, its
+  `ResponseCache`, `QueryLog` and `RateMeter`, and the `Forwarder`. Sockets bind in the constructor, so a
+  taken port fails startup. **All DNS state is confined to that one loop thread**: no locks; the HTTP API
+  reads it through `DnsServer.call(...)`. The hosts file is read at startup and re-read by a watcher thread
+  (`kona.hosts.reload-interval`) when its mtime or size changes, then swapped in on the loop.
+- `engine/` is the DNS server itself, free of Curacao, Jetty and config; `components/` and `controllers/`
+  wire it into the app.
+  - `engine/dns/server/`: `UdpFrontend` and `TcpFrontend`. Netty's codec (`netty-codec-dns`) decodes client
+    queries (`DatagramDnsQueryDecoder`, `TcpDnsQueryDecoder`) and encodes the answers Kona makes itself
+    (`Messages.response`). `Messages.request` copies a query into a `Request`, since the query is released
+    before an upstream answer arrives.
+  - `engine/dns/resolve/Resolver` decides, in order: allow list (`kona.dns.allow`, else no reply at all); opcode,
+    question count, class and AXFR/IXFR (NOTIMP/FORMERR/REFUSED); the hosts file; `Rules` (local and reserved
+    domains, plain names, private reverse lookups → NXDOMAIN, never forwarded); the cache; then upstream, with
+    identical questions in flight sharing one upstream query (`pending_`). Upstream answers pointing a name at
+    a private address are dropped to NOERROR with no records (rebind protection). Every query lands in the
+    `QueryLog` with an `Outcome`.
+  - `engine/dns/upstream/Forwarder`: each question gets its own UDP socket (a random port) and a random ID, goes
+    to every upstream at once (dnsmasq's all-servers), and the first good answer wins; SERVFAIL/REFUSED only
+    if nothing better arrives before `kona.upstream.timeout`. Answers must come from a server asked, with the
+    ID and question asked; anything else counts as rejected. TC → asked again over TCP of that server.
+  - `engine/dns/Message` reads upstream answers **in place**: validation, addresses, TTLs and summaries, and
+    copies with a new ID, the client's spelling of the name, TTLs counted down, or truncated to header plus
+    question. Upstream answers are relayed byte for byte, never re-encoded: Netty's decoder doesn't
+    decompress names inside SOA and other records, so re-encoding would corrupt them.
+  - `engine/hosts/EtcHosts`: an immutable parsed hosts file. Names are lower cased; an address's first name
+    answers its PTR; a name whose addresses are all 0.0.0.0/:: is blocked; blocklist entries share one
+    `Entry`. Bad lines and names are skipped and counted.
+  - `engine/dns/cache/ResponseCache`: LRU of whole upstream answers keyed by name, type, class, EDNS, DO and CD;
+    TTLs clamped to `min-ttl`/`max-ttl` when stored and counted down when served. Negative answers only with
+    `kona.cache.negative` and an SOA.
+  - `engine/metrics/`: `QueryLog` (ring of the last `kona.query-log.size` queries with sequence numbers, for
+    the live tail), `RateMeter` (queries per second by series for the live chart), `Outcome`.
+- `components/views/` is the pages' one model, as in Espresso: `Views` builds each page's record in `View`,
+  formatted by `Formats`, and `controllers/api/v1/Dashboard` serves them: `/overview`, `/rate`, `/queries`
+  (`?after=<seq>&limit=`), `/hosts`, `/lookup?name=&type=` (what Kona would answer, asking no one),
+  `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config` (`components/config/ConfigSummary`,
+  each setting with its source and the dnsmasq option it replaces).
+- **Front end**, exactly as in Espresso: `controllers/Index` renders `templates/index.ftl` for every GET
+  outside `/api/` and `/static/`; the Vue 3 + vue-router app in `src/main/webapp/vue` (Vite 8) mounts on `#app`.
+  `ViteManifest` reads `static/app/manifest.json` or points at the Vite dev server. Pages: `/` (overview:
+  tiles, `LiveRate.vue`, latest queries, top lists), `/queries` (live tail: polls `/queries?after=` every
+  second, keeps 500 rows, pause, filter), `/hosts` (file stats and the lookup), `/config`, `/diagnostics`.
+  `LiveRate.vue` is Espresso's `LiveThroughput.vue` with three series: drawn every animation frame for a
+  clock, 2 s behind, snapped to device pixels. The frontend-maven-plugin installs Node into
+  `src/main/webapp/node`; `npm ci` needs `package-lock.json` committed.
+
+## Gotchas
+
+- Everything arriving on port 53 is attacker controlled. `Message` checks every length and only follows
+  compression pointers backwards. Datagrams that don't decode as a query (including responses, which would
+  make Kona a reflector) are counted and dropped; the UDP listener is never closed over one. Queries from
+  outside `kona.dns.allow` get no reply at all.
+- Limits that keep a client (or a forged source) from turning Kona against others or its own memory,
+  each with a test: UDP answers are never over `Message.MAX_UDP_PAYLOAD` (1232 bytes) whatever a
+  client's EDNS claims, so bigger ones are truncated (no amplification, no fragments); a TCP
+  connection whose answers go unread isn't read further (`TcpFrontend`'s writability), then idles
+  out; at most `Resolver.MAX_WAITING` queries wait on one upstream question; answers over
+  `ResponseCache.MAX_CACHED_LENGTH` (4 KB) aren't cached.
+- Under epoll the UDP listener receives up to 16 queries per `recvmmsg` (`EpollChannelOption
+  .MAX_DATAGRAM_PAYLOAD_SIZE`, 4 KB slots: recvmmsg truncates what doesn't fit a slot), and a
+  `FlushConsolidationHandler` holds answers until the read (or the loop's task) completes, so a burst of
+  answers leaves in one `sendmmsg`. Socket buffers are 1 MB, as Espresso's. Upstream sockets and TCP use
+  epoll channels too. `StatusPagesEndToEndTest.usesEpollWhereItIsAvailable` checks it on Linux.
+- Netty's datagram channels read into 2 KB by default: both UDP channels set a `FixedRecvByteBufAllocator`
+  of 64 KB, or large answers are cut short (`ForwardingEndToEndTest.truncatesAnswersTooBigForTheClient`).
+- `DatagramDnsResponseEncoder` matches any `AddressedEnvelope`, so a raw `DatagramPacket` written past it
+  fails a cast: `UdpFrontend.ResponseEncoder` accepts only envelopes of a `DnsResponse`.
+- Upstreams must be IP literals (Kona is the resolver), and `KonaDnsConfig` refuses an upstream that is Kona
+  itself (same port on the bind address, loopback or a local interface when bound to the wildcard).
+- Deliberate differences from dnsmasq 2.80 on the Pi, measured with dig: a name in the hosts file is answered
+  for every type (AAAA/MX/HTTPS with no records) instead of forwarding the types it lacks, so blocked names
+  never leave the house; plain names get NXDOMAIN (dnsmasq gave NOERROR) for every type; rebind protection
+  covers IPv6 too, so NextDNS's `::` for blocked names is dropped like its `0.0.0.0`; and names in
+  `kona.rules.reserved-domains` (local, lan, home.arpa, internal, resolver.arpa, ...: application.conf
+  has the list and why) are never forwarded, as `local-domains` (which adds to them, not replaces them).
+- Curacao reads its configuration once per JVM: a fresh JVM per test class (surefire `reuseForks=false`).
+  Tests override list settings with numbered system properties (`kona.upstream.servers.0`), which Typesafe
+  Config reads as a list; each end-to-end test gets its own copy of `etc-hosts-test.txt` so it can change it.
+- Tests read answers with Netty's *response* decoder, which Kona's code never uses, and `FakeUpstream`
+  builds answers byte by byte with compressed names, so they don't test Kona against itself.
+- curacao-jetty12-server requires a base resource: `src/main/webapp` from the source tree, or `webapp/` on
+  the classpath in the fat JAR. Don't delete `src/main/webapp`. Never inline `<script>` in `index.ftl`.
+- FreeMarker records need compatibility 2.3.35 and `Multi-Release: true` in the fat JAR (set).
+- Log query names (peer-supplied) through `util/Logs.safe`, never raw. Kona logs no individual queries;
+  the query log and pages show them.
+
+## Code Style
+
+Same rules as Espresso and Onyx: Checkstyle and PMD (rules from kolich-build-config via kolich-parent) run in
+`mvn package`, and compiler warnings are errors. Notably: `final` params/locals, member fields end in `_`,
+non-exception classes are `final`, method/record parameters start on a new line, wrapped lines indent
+exactly 8 more than the statement (never deeper: extract a local instead), fields before nested types,
+`/* package */` on package-private members, Javadoc summary sentences end with a period, overloads next to
+each other, method names of two characters or more, and the MIT license header is on every `.java` file.
+Collections: Guava `Immutable*` wherever possible, `Lists.newArrayList()` / `Maps.newHashMap()` /
+`Sets.newHashSet()` otherwise. Use `foobar`-style placeholder names in tests.

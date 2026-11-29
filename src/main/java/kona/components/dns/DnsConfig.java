@@ -1,0 +1,95 @@
+/*
+ * Copyright (c) 2026 Mark S. Kolich
+ * https://mark.koli.ch
+ *
+ * Permission is hereby granted, free of charge, to any person
+ * obtaining a copy of this software and associated documentation
+ * files (the "Software"), to deal in the Software without
+ * restriction, including without limitation the rights to use,
+ * copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following
+ * conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+ * OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+ * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package kona.components.dns;
+
+import kona.engine.net.Cidr;
+import kona.engine.dns.resolve.Rules;
+
+import java.net.InetSocketAddress;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+
+/**
+ * Everything about answering DNS, from {@code kona.dns}, {@code kona.hosts},
+ * {@code kona.upstream}, {@code kona.cache} and {@code kona.rules}.
+ */
+public interface DnsConfig {
+
+    /**
+     * Where Kona listens, on both UDP and TCP.
+     */
+    InetSocketAddress getBind();
+
+    /**
+     * The networks whose queries are answered; everything else is ignored.
+     */
+    List<Cidr> getAllow();
+
+    /**
+     * Whether sockets may use Netty's native epoll transport where it's available (64-bit Linux).
+     */
+    boolean isNativeTransport();
+
+    Duration getTcpIdleTimeout();
+
+    int getTcpMaxConnections();
+
+    Path getHostsFile();
+
+    /**
+     * The TTL of answers from the hosts file: dnsmasq's local-ttl.
+     */
+    Duration getHostsTtl();
+
+    /**
+     * How often to check the hosts file for changes; zero never does.
+     */
+    Duration getHostsReloadInterval();
+
+    /**
+     * The upstream servers, every one asked every question.
+     */
+    List<InetSocketAddress> getUpstreams();
+
+    Duration getUpstreamTimeout();
+
+    int getUpstreamMaxPending();
+
+    int getCacheSize();
+
+    Duration getCacheMinTtl();
+
+    Duration getCacheMaxTtl();
+
+    boolean isCacheNegative();
+
+    Rules getRules();
+
+    int getQueryLogSize();
+
+}

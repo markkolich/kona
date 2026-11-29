@@ -1,0 +1,21 @@
+<component name="ProjectRunConfigurationManager">
+  <!--
+    Kona with ~/kona-dev.conf (copied from tools/kona-dev.conf.example): the pages on
+    http://localhost:8080/kona/ and DNS on 127.0.0.1:1053 (dig -p 1053 @127.0.0.1 example.com).
+  -->
+  <configuration default="false" name="kona-dev (localhost:8080)" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="kona.Application" />
+    <module name="kona" />
+    <option name="VM_PARAMETERS" value="-Dconfig.file=$USER_HOME$/kona-dev.conf" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <extension name="coverage">
+      <pattern>
+        <option name="PATTERN" value="kona.*" />
+        <option name="ENABLED" value="true" />
+      </pattern>
+    </extension>
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

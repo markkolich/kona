@@ -1,0 +1,36 @@
+# systemd unit for Kona on the Pi, following the /opt/<app> layout and root convention
+# of beacon, espresso, onyx and unifi-rebooter there.
+#
+#   scp dist/kona-0.1-runnable.jar foobar:/opt/kona/      # once: ln -s it as latest.jar
+#   /opt/kona/kona.conf                                   # from tools/kona.conf.example
+#   /etc/systemd/system/kona.service                      # this file
+#
+# Kona replaces dnsmasq on UDP and TCP port 53, so the two can't both run (Conflicts= below). To
+# switch over, and back with the same steps swapped:
+#   sudo systemctl disable --now dnsmasq && sudo systemctl daemon-reload && sudo systemctl enable --now kona
+# dnsmasq's unit also registers 127.0.0.1 with resolvconf for the Pi's own /etc/resolv.conf;
+# check that still says "nameserver 127.0.0.1" once dnsmasq is off.
+#
+# To deploy a new build, scp the JAR over the old one and: sudo systemctl restart kona
+[Unit]
+Description=Kona DNS
+After=network.target
+Wants=nss-lookup.target
+Before=nss-lookup.target
+Conflicts=dnsmasq.service
+
+[Service]
+# Java 21, installed under /opt/kona/java the way Espresso and Onyx bundle their own (the system
+# /usr/bin/java is 11). Port 8084 on the Pi for the pages and the API: Onyx, unifi-rebooter,
+# beacon and Espresso have 8080-8083. In development Kona runs on the default, 8080. The admin
+# API stays on localhost.
+ExecStart=/opt/kona/java/latest/bin/java -Xms32m -Xmx160m -Dconfig.file=/opt/kona/kona.conf -jar /opt/kona/latest.jar --port 8084
+KillMode=process
+Restart=always
+RestartSec=2
+# The JVM exits with 143 (128 + SIGTERM) when systemd stops it: a clean stop, not a failure.
+SuccessExitStatus=143
+Type=simple
+
+[Install]
+WantedBy=multi-user.target

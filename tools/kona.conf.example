@@ -1,0 +1,43 @@
+# Kona config for the Pi, installed as /opt/kona/kona.conf (owner root, mode 0644: it
+# holds no secrets). Each setting is the dnsmasq option in /etc/dnsmasq.conf it replaces.
+include "application"
+
+kona {
+
+  dns {
+    # interface=eth0 (plus loopback, which dnsmasq always answers): every interface, as the Pi
+    # has only eth0. The allow list (application.conf) keeps the answers to private networks.
+    bind = "0.0.0.0:53"
+  }
+
+  hosts {
+    # dnsmasq read /etc/hosts too: the LAN's names and the StevenBlack blocklist.
+    file = "/etc/hosts"
+    # local-ttl=7200
+    ttl = 2h
+  }
+
+  upstream {
+    # server=45.90.28.117, server=45.90.30.117 (NextDNS), no-resolv, all-servers: both asked at
+    # once, the first answer used, and /etc/resolv.conf never read (it points at Kona itself).
+    servers = ["45.90.28.117", "45.90.30.117"]
+  }
+
+  cache {
+    # cache-size=1000, min-cache-ttl=300, no-negcache
+    size = 1000
+    min-ttl = 5m
+    negative = false
+  }
+
+  rules {
+    # domain-needed and bogus-priv are on by default, and reserved-domains (local, lan, home.arpa,
+    # internal, ...) are never sent upstream: see application.conf.
+    # local=/kolich.local/
+    local-domains = ["kolich.local"]
+    # stop-dns-rebind (on by default), rebind-localhost-ok, rebind-domain-ok=/kolich.local/
+    rebind-localhost-ok = true
+    rebind-ok-domains = ["kolich.local"]
+  }
+
+}

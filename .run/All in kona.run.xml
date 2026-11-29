@@ -1,0 +1,20 @@
+<component name="ProjectRunConfigurationManager">
+  <!--
+    Every test, unit and end-to-end. Each end-to-end test class boots the whole stack (Jetty,
+    Curacao and the DNS listeners on ephemeral ports), and Curacao reads its config once per JVM,
+    so this forks a fresh JVM per class, as surefire does (reuseForks=false in the pom).
+  -->
+  <configuration default="false" name="All in kona" type="JUnit" factoryName="JUnit">
+    <module name="kona" />
+    <option name="PACKAGE_NAME" value="" />
+    <option name="MAIN_CLASS_NAME" value="" />
+    <option name="METHOD_NAME" value="" />
+    <option name="TEST_OBJECT" value="package" />
+    <option name="VM_PARAMETERS" value="-Duser.timezone=America/Los_Angeles -Djava.awt.headless=true" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <fork_mode value="class" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

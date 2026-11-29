@@ -1,0 +1,323 @@
+/*
+ * Copyright (c) 2026 Mark S. Kolich
+ * https://mark.koli.ch
+ *
+ * Permission is hereby granted, free of charge, to any person
+ * obtaining a copy of this software and associated documentation
+ * files (the "Software"), to deal in the Software without
+ * restriction, including without limitation the rights to use,
+ * copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following
+ * conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+ * OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+ * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package kona.components.dns;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.net.HostAndPort;
+import com.google.common.net.InetAddresses;
+import com.typesafe.config.Config;
+import curacao.annotations.Component;
+import curacao.annotations.Injectable;
+import kona.components.config.KonaConfig;
+import kona.engine.net.Cidr;
+import kona.engine.dns.resolve.Rules;
+import kona.exceptions.KonaException;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Reads and checks the DNS settings. Addresses must be IP literals: Kona is the resolver, so it
+ * can't look its own upstreams up.
+ */
+@Component
+public final class KonaDnsConfig implements DnsConfig {
+
+    private static final int DNS_PORT = 53;
+    private static final int MAX_UPSTREAMS = 8;
+
+    private final InetSocketAddress bind_;
+    private final List<Cidr> allow_;
+    private final boolean nativeTransport_;
+    private final Duration tcpIdleTimeout_;
+    private final int tcpMaxConnections_;
+    private final Path hostsFile_;
+    private final Duration hostsTtl_;
+    private final Duration hostsReloadInterval_;
+    private final List<InetSocketAddress> upstreams_;
+    private final Duration upstreamTimeout_;
+    private final int upstreamMaxPending_;
+    private final int cacheSize_;
+    private final Duration cacheMinTtl_;
+    private final Duration cacheMaxTtl_;
+    private final boolean cacheNegative_;
+    private final Rules rules_;
+    private final int queryLogSize_;
+
+    @Injectable
+    public KonaDnsConfig(
+            final KonaConfig konaConfig) {
+        this(konaConfig.getKonaConfig());
+    }
+
+    /* package */ KonaDnsConfig(
+            final Config config) {
+        bind_ = socketAddress("dns.bind", config.getString("dns.bind"), -1);
+        allow_ = cidrs("dns.allow", config.getStringList("dns.allow"));
+        nativeTransport_ = transport(config.getString("dns.transport"));
+        tcpIdleTimeout_ = positive("dns.tcp.idle-timeout", config.getDuration("dns.tcp.idle-timeout"));
+        tcpMaxConnections_ = atLeastOne("dns.tcp.max-connections", config.getInt("dns.tcp.max-connections"));
+        hostsFile_ = Path.of(config.getString("hosts.file"));
+        hostsTtl_ = config.getDuration("hosts.ttl");
+        hostsReloadInterval_ = config.getDuration("hosts.reload-interval");
+        upstreams_ = upstreams(config.getStringList("upstream.servers"), bind_);
+        upstreamTimeout_ = positive("upstream.timeout", config.getDuration("upstream.timeout"));
+        upstreamMaxPending_ = atLeastOne("upstream.max-pending", config.getInt("upstream.max-pending"));
+        cacheSize_ = config.getInt("cache.size");
+        cacheMinTtl_ = config.getDuration("cache.min-ttl");
+        cacheMaxTtl_ = config.getDuration("cache.max-ttl");
+        if (cacheSize_ < 0 || cacheMinTtl_.compareTo(cacheMaxTtl_) > 0) {
+            throw new KonaException("'kona.cache.size' must be 0 or more, and 'kona.cache.min-ttl' at most "
+                    + "'kona.cache.max-ttl'");
+        }
+        cacheNegative_ = config.getBoolean("cache.negative");
+        rules_ = new Rules(
+                config.getBoolean("rules.domain-needed"),
+                config.getBoolean("rules.bogus-priv"),
+                domains("rules.local-domains", config.getStringList("rules.local-domains")),
+                domains("rules.reserved-domains", config.getStringList("rules.reserved-domains")),
+                config.getBoolean("rules.rebind-protection"),
+                config.getBoolean("rules.rebind-localhost-ok"),
+                domains("rules.rebind-ok-domains", config.getStringList("rules.rebind-ok-domains")));
+        queryLogSize_ = atLeastOne("query-log.size", config.getInt("query-log.size"));
+    }
+
+    /**
+     * Parses "address:port", "[ipv6]:port" or a bare address (with {@code defaultPort}, or an error
+     * if it's -1).
+     */
+    /* package */ static InetSocketAddress socketAddress(
+            final String key,
+            final String value,
+            final int defaultPort) {
+        final HostAndPort hostAndPort;
+        try {
+            hostAndPort = HostAndPort.fromString(value.trim());
+        } catch (final IllegalArgumentException e) {
+            throw new KonaException("'kona." + key + "' is not an address: " + value, e);
+        }
+        if (!InetAddresses.isInetAddress(hostAndPort.getHost())) {
+            throw new KonaException("'kona." + key + "' must be an IP address, not a name: " + value);
+        }
+        if (!hostAndPort.hasPort() && defaultPort < 0) {
+            throw new KonaException("'kona." + key + "' needs a port, e.g. \"127.0.0.1:53\": " + value);
+        }
+        return new InetSocketAddress(InetAddresses.forString(hostAndPort.getHost()),
+                hostAndPort.getPortOrDefault(defaultPort));
+    }
+
+    /**
+     * Parses the upstreams, refusing any that is Kona itself: forwarding to itself would loop.
+     */
+    /* package */ static List<InetSocketAddress> upstreams(
+            final List<String> values,
+            final InetSocketAddress bind) {
+        if (values.isEmpty() || values.size() > MAX_UPSTREAMS) {
+            throw new KonaException("'kona.upstream.servers' must list 1 to " + MAX_UPSTREAMS + " servers");
+        }
+        final ImmutableList.Builder<InetSocketAddress> upstreams = ImmutableList.builder();
+        for (final String value : values) {
+            final InetSocketAddress upstream = socketAddress("upstream.servers", value, DNS_PORT);
+            if (isItself(upstream, bind)) {
+                throw new KonaException("'kona.upstream.servers' has " + value + ", which is Kona itself "
+                        + "(kona.dns.bind): queries would go round in circles");
+            }
+            upstreams.add(upstream);
+        }
+        return upstreams.build();
+    }
+
+    private static boolean isItself(
+            final InetSocketAddress upstream,
+            final InetSocketAddress bind) {
+        if (upstream.getPort() != bind.getPort()) {
+            return false;
+        }
+        final InetAddress address = upstream.getAddress();
+        if (address.equals(bind.getAddress())) {
+            return true;
+        }
+        if (!bind.getAddress().isAnyLocalAddress()) {
+            return false;
+        }
+        try {
+            return address.isLoopbackAddress() || address.isAnyLocalAddress()
+                    || NetworkInterface.getByInetAddress(address) != null;
+        } catch (final SocketException e) {
+            return false;
+        }
+    }
+
+    private static List<Cidr> cidrs(
+            final String key,
+            final List<String> values) {
+        final ImmutableList.Builder<Cidr> cidrs = ImmutableList.builder();
+        for (final String value : values) {
+            try {
+                cidrs.add(Cidr.parse(value));
+            } catch (final IllegalArgumentException e) {
+                throw new KonaException("'kona." + key + "' has an invalid network: " + value, e);
+            }
+        }
+        return cidrs.build();
+    }
+
+    private static List<String> domains(
+            final String key,
+            final List<String> values) {
+        final ImmutableList.Builder<String> domains = ImmutableList.builder();
+        for (final String value : values) {
+            String domain = value.trim().toLowerCase(Locale.ROOT);
+            domain = domain.startsWith(".") ? domain.substring(1) : domain;
+            domain = domain.endsWith(".") ? domain.substring(0, domain.length() - 1) : domain;
+            if (domain.isEmpty()) {
+                throw new KonaException("'kona." + key + "' has an empty domain");
+            }
+            domains.add(domain);
+        }
+        return domains.build();
+    }
+
+    private static boolean transport(
+            final String value) {
+        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "auto" -> true;
+            case "nio" -> false;
+            default -> throw new KonaException("'kona.dns.transport' must be \"auto\" or \"nio\": " + value);
+        };
+    }
+
+    private static Duration positive(
+            final String key,
+            final Duration value) {
+        if (value.isNegative() || value.isZero()) {
+            throw new KonaException("'kona." + key + "' must be more than zero");
+        }
+        return value;
+    }
+
+    private static int atLeastOne(
+            final String key,
+            final int value) {
+        if (value < 1) {
+            throw new KonaException("'kona." + key + "' must be 1 or more");
+        }
+        return value;
+    }
+
+    @Override
+    public InetSocketAddress getBind() {
+        return bind_;
+    }
+
+    @Override
+    public List<Cidr> getAllow() {
+        return allow_;
+    }
+
+    @Override
+    public boolean isNativeTransport() {
+        return nativeTransport_;
+    }
+
+    @Override
+    public Duration getTcpIdleTimeout() {
+        return tcpIdleTimeout_;
+    }
+
+    @Override
+    public int getTcpMaxConnections() {
+        return tcpMaxConnections_;
+    }
+
+    @Override
+    public Path getHostsFile() {
+        return hostsFile_;
+    }
+
+    @Override
+    public Duration getHostsTtl() {
+        return hostsTtl_;
+    }
+
+    @Override
+    public Duration getHostsReloadInterval() {
+        return hostsReloadInterval_;
+    }
+
+    @Override
+    public List<InetSocketAddress> getUpstreams() {
+        return upstreams_;
+    }
+
+    @Override
+    public Duration getUpstreamTimeout() {
+        return upstreamTimeout_;
+    }
+
+    @Override
+    public int getUpstreamMaxPending() {
+        return upstreamMaxPending_;
+    }
+
+    @Override
+    public int getCacheSize() {
+        return cacheSize_;
+    }
+
+    @Override
+    public Duration getCacheMinTtl() {
+        return cacheMinTtl_;
+    }
+
+    @Override
+    public Duration getCacheMaxTtl() {
+        return cacheMaxTtl_;
+    }
+
+    @Override
+    public boolean isCacheNegative() {
+        return cacheNegative_;
+    }
+
+    @Override
+    public Rules getRules() {
+        return rules_;
+    }
+
+    @Override
+    public int getQueryLogSize() {
+        return queryLogSize_;
+    }
+
+}

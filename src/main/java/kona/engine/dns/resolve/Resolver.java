@@ -1,0 +1,532 @@
+/*
+ * Copyright (c) 2026 Mark S. Kolich
+ * https://mark.koli.ch
+ *
+ * Permission is hereby granted, free of charge, to any person
+ * obtaining a copy of this software and associated documentation
+ * files (the "Software"), to deal in the Software without
+ * restriction, including without limitation the rights to use,
+ * copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following
+ * conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+ * OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+ * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package kona.engine.dns.resolve;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Lists;
+import com.google.common.collect.Maps;
+import com.google.common.net.InetAddresses;
+import kona.engine.dns.cache.ResponseCache;
+import kona.engine.dns.Message;
+import kona.engine.dns.Names;
+import kona.engine.dns.Rcodes;
+import kona.engine.dns.RecordTypes;
+import kona.engine.hosts.EtcHosts;
+import kona.engine.dns.loop.NettyLoop;
+import kona.engine.metrics.Outcome;
+import kona.engine.metrics.QueryLog;
+import kona.engine.metrics.RateMeter;
+import kona.engine.net.Cidr;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+
+/**
+ * Answers queries the way dnsmasq did on the Pi: from the hosts file first; then, for names that
+ * mustn't leave the house (a local domain, a plain name, a reverse lookup of a private address),
+ * "not found"; then from the cache; and otherwise by asking every upstream server at once and
+ * relaying the first good answer, unless it points a public name at a private address (DNS
+ * rebinding), which is passed on as no records. Identical questions waiting on upstream share
+ * one query.
+ *
+ * <p>Every query is recorded in the {@link QueryLog} and the {@link RateMeter}, for the pages.
+ *
+ * <p>Confined to the event loop, as are its cache, its log and its meter.
+ */
+public final class Resolver {
+
+    private static final int CLASS_IN = 1;
+    private static final int Z_AD_CD = 0x3;
+    private static final int MAX_LOGGED_ANSWERS = 8;
+
+    /**
+     * How many queries may wait on one question already asked of upstream. Each is answered when
+     * upstream answers, so without a limit a client repeating a slow question could pile up
+     * queries in memory, and answers toward whatever source addresses they claimed.
+     */
+    /* package */ static final int MAX_WAITING = 64;
+
+    private final Rules rules_;
+    private final long hostsTtlSeconds_;
+    private final int maxPending_;
+    private final List<Cidr> allowed_;
+    private final Upstream upstream_;
+    private final ResponseCache cache_;
+    private final QueryLog log_;
+    private final RateMeter rate_;
+
+    private final Map<ResponseCache.Key, List<Waiter>> pending_ = Maps.newHashMap();
+    private final long[] outcomes_ = new long[Outcome.values().length];
+
+    private EtcHosts hosts_;
+    private long udp_;
+    private long tcp_;
+    private long malformed_;
+
+    /**
+     * How an answer gets back to the client: the front end the query came in on implements it.
+     */
+    public interface Reply {
+
+        /**
+         * Sends an answer Kona made itself.
+         */
+        void answer(
+                Answer answer);
+
+        /**
+         * Sends an upstream answer, as is: its ID and question already the client's, and short
+         * enough for it.
+         */
+        void relay(
+                byte[] message);
+
+    }
+
+    /**
+     * Where questions Kona can't answer itself go: every upstream server.
+     */
+    public interface Upstream {
+
+        /**
+         * What becomes of a question sent upstream. Called on the event loop, exactly once.
+         */
+        interface Callback {
+
+            void answered(
+                    Message response,
+                    InetSocketAddress server);
+
+            void failed(
+                    String reason);
+
+        }
+
+        void forward(
+                String name,
+                int type,
+                int dnsClass,
+                boolean recursionDesired,
+                int z,
+                Request.Edns edns,
+                Callback callback);
+
+    }
+
+    /**
+     * What the hosts file or the rules answer, without asking upstream.
+     *
+     * @param outcome {@link Outcome#HOSTS}, {@link Outcome#BLOCKED} or {@link Outcome#LOCAL}
+     * @param answer the answer
+     * @param detail why, for the query log, or null
+     */
+    public record Local(
+            Outcome outcome,
+            Answer answer,
+            String detail) {
+
+    }
+
+    /**
+     * What a question would get now, for the lookup page: how it would be answered, and with what.
+     *
+     * @param outcome how
+     * @param detail why, or null
+     * @param answers the answer's records, briefly (empty for one that has to go upstream)
+     */
+    public record Preview(
+            Outcome outcome,
+            String detail,
+            List<String> answers) {
+
+    }
+
+    /**
+     * Counts since startup.
+     *
+     * @param udp queries over UDP
+     * @param tcp queries over TCP
+     * @param outcomes queries by how they were answered, in {@link Outcome}'s order
+     * @param malformed messages that couldn't be read as a query
+     * @param pending questions waiting on upstream now
+     */
+    public record Counters(
+            long udp,
+            long tcp,
+            List<Long> outcomes,
+            long malformed,
+            int pending) {
+
+        public long queries() {
+            return udp + tcp;
+        }
+
+        public long count(
+                final Outcome outcome) {
+            return outcomes.get(outcome.ordinal());
+        }
+
+    }
+
+    private record Waiter(
+            Request request,
+            Reply reply) {
+
+    }
+
+    /**
+     * A resolver with the hosts file it starts with.
+     *
+     * @param rules what's answered here, and what isn't passed on
+     * @param hostsTtlSeconds the TTL of answers from the hosts file (dnsmasq's local-ttl)
+     * @param maxPending the most distinct questions waiting on upstream at once
+     * @param allowed the networks queries are answered for
+     */
+    public Resolver(
+            final Rules rules,
+            final long hostsTtlSeconds,
+            final int maxPending,
+            final List<Cidr> allowed,
+            final Upstream upstream,
+            final ResponseCache cache,
+            final QueryLog log,
+            final RateMeter rate,
+            final EtcHosts hosts) {
+        rules_ = rules;
+        hostsTtlSeconds_ = hostsTtlSeconds;
+        maxPending_ = maxPending;
+        allowed_ = ImmutableList.copyOf(allowed);
+        upstream_ = upstream;
+        cache_ = cache;
+        log_ = log;
+        rate_ = rate;
+        hosts_ = hosts;
+    }
+
+    public void setHosts(
+            final EtcHosts hosts) {
+        hosts_ = hosts;
+    }
+
+    public EtcHosts getHosts() {
+        return hosts_;
+    }
+
+    /**
+     * Whether queries from {@code address} are answered.
+     */
+    public boolean isAllowed(
+            final InetAddress address) {
+        return allowed_.stream().anyMatch(cidr -> cidr.contains(address));
+    }
+
+    /**
+     * A message that couldn't be read as a query: counted, never answered.
+     */
+    public void malformed() {
+        malformed_++;
+    }
+
+    public void resolve(
+            final Request request,
+            final Reply reply) {
+        if (request.transport() == Request.Transport.TCP) {
+            tcp_++;
+        } else {
+            udp_++;
+        }
+        if (!isAllowed(request.client().getAddress())) {
+            // Not answered at all, as dnsmasq ignores queries from other networks: no reflection.
+            record(request, Outcome.REFUSED, "", ImmutableList.of(), null, "not from an allowed network");
+            return;
+        }
+        if (request.opcode() != 0) {
+            refuse(request, reply, Rcodes.NOTIMP, "opcode " + request.opcode() + " isn't supported");
+            return;
+        }
+        if (request.questions() != 1) {
+            refuse(request, reply, Rcodes.FORMERR, request.questions() + " questions, not one");
+            return;
+        }
+        final String name = Names.normalize(request.name());
+        if (!Names.isValid(name)) {
+            refuse(request, reply, Rcodes.FORMERR, "not a valid name");
+            return;
+        }
+        if (request.dnsClass() != CLASS_IN) {
+            refuse(request, reply, Rcodes.REFUSED, "class " + request.dnsClass() + " isn't served");
+            return;
+        }
+        if (request.type() == RecordTypes.AXFR || request.type() == RecordTypes.IXFR) {
+            refuse(request, reply, Rcodes.REFUSED, "zone transfers aren't served");
+            return;
+        }
+
+        final Optional<Local> local = local(name, request.type());
+        if (local.isPresent()) {
+            reply.answer(local.get().answer());
+            record(request, local.get().outcome(), Rcodes.name(local.get().answer().rcode()),
+                    summaries(local.get().answer()), null, local.get().detail());
+            return;
+        }
+
+        final long now = NettyLoop.now();
+        final ResponseCache.Key key = key(name, request);
+        final Message cached = cache_.get(key, now);
+        if (cached != null) {
+            reply.relay(forClient(cached, request));
+            record(request, Outcome.CACHED, Rcodes.name(cached.rcode()), cached.summaries(MAX_LOGGED_ANSWERS), null,
+                    null);
+            return;
+        }
+
+        final List<Waiter> waiting = pending_.get(key);
+        if (waiting != null) {
+            if (waiting.size() >= MAX_WAITING) {
+                reply.answer(Answer.of(Rcodes.SERVFAIL));
+                record(request, Outcome.FAILED, Rcodes.name(Rcodes.SERVFAIL), ImmutableList.of(), null,
+                        "too many queries waiting on the same question");
+                return;
+            }
+            waiting.add(new Waiter(request, reply));
+            return;
+        }
+        if (pending_.size() >= maxPending_) {
+            reply.answer(Answer.of(Rcodes.SERVFAIL));
+            record(request, Outcome.FAILED, Rcodes.name(Rcodes.SERVFAIL), ImmutableList.of(), null,
+                    "too many questions waiting on upstream");
+            return;
+        }
+        final List<Waiter> waiters = Lists.newArrayList(new Waiter(request, reply));
+        pending_.put(key, waiters);
+        upstream_.forward(name, request.type(), request.dnsClass(), request.recursionDesired(),
+                request.z() & Z_AD_CD, request.edns(), new Upstream.Callback() {
+                    @Override
+                    public void answered(
+                            final Message response,
+                            final InetSocketAddress server) {
+                        pending_.remove(key);
+                        upstreamAnswered(name, key, response, server, waiters);
+                    }
+
+                    @Override
+                    public void failed(
+                            final String reason) {
+                        pending_.remove(key);
+                        for (final Waiter waiter : waiters) {
+                            waiter.reply().answer(Answer.of(Rcodes.SERVFAIL));
+                            record(waiter.request(), Outcome.FAILED, Rcodes.name(Rcodes.SERVFAIL), ImmutableList.of(),
+                                    null, reason);
+                        }
+                    }
+                });
+    }
+
+    /**
+     * What the hosts file and the rules answer for a question, if they do.
+     */
+    public Optional<Local> local(
+            final String name,
+            final int type) {
+        final Optional<EtcHosts.Entry> entry = hosts_.lookup(name);
+        if (entry.isPresent()) {
+            return Optional.of(fromHosts(entry.get(), type));
+        }
+        final Optional<InetAddress> reverse = Names.reverseAddress(name);
+        if (reverse.isPresent() && (type == RecordTypes.PTR || type == RecordTypes.ANY)) {
+            final Optional<String> host = hosts_.nameOf(reverse.get());
+            if (host.isPresent()) {
+                return Optional.of(new Local(Outcome.HOSTS, new Answer(Rcodes.NOERROR, true,
+                        ImmutableList.of(new Answer.Record(RecordTypes.PTR, hostsTtlSeconds_, null, host.get()))),
+                        null));
+            }
+            if (rules_.bogusPriv() && Rules.isPrivate(reverse.get())) {
+                return Optional.of(notFound("a private address, not in the hosts file"));
+            }
+        }
+        final String domain = rules_.localDomainOf(name);
+        if (domain != null) {
+            return Optional.of(notFound("in " + domain + ", which is only answered from the hosts file"));
+        }
+        if (rules_.domainNeeded() && Names.isPlain(name)) {
+            return Optional.of(notFound("a plain name, never sent upstream"));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * How a question would be answered now, without asking anyone or counting anything.
+     */
+    public Preview preview(
+            final String name,
+            final int type) {
+        final Optional<Local> local = local(name, type);
+        if (local.isPresent()) {
+            return new Preview(local.get().outcome(), local.get().detail(), summaries(local.get().answer()));
+        }
+        final long now = NettyLoop.now();
+        for (final boolean edns : new boolean[] {true, false}) {
+            final Message cached = cache_.peek(new ResponseCache.Key(name, type, CLASS_IN, edns, false, false), now);
+            if (cached != null) {
+                return new Preview(Outcome.CACHED, cached.minTtl().isPresent()
+                        ? "for another " + cached.minTtl().getAsLong() + " s" : null,
+                        cached.summaries(MAX_LOGGED_ANSWERS));
+            }
+        }
+        return new Preview(Outcome.FORWARDED, "not in the hosts file or the cache: asked of upstream",
+                ImmutableList.of());
+    }
+
+    public Counters counters() {
+        return new Counters(udp_, tcp_, Arrays.stream(outcomes_).boxed().collect(ImmutableList.toImmutableList()),
+                malformed_, pending_.size());
+    }
+
+    private void upstreamAnswered(
+            final String name,
+            final ResponseCache.Key key,
+            final Message response,
+            final InetSocketAddress server,
+            final List<Waiter> waiters) {
+        final String upstream = InetAddresses.toAddrString(server.getAddress());
+        final List<InetAddress> rebinding = response.addresses().stream()
+                .filter(address -> rules_.isRebind(name, address))
+                .collect(ImmutableList.toImmutableList());
+        if (!rebinding.isEmpty()) {
+            // As dnsmasq's stop-dns-rebind: the answer's records are dropped, leaving NOERROR and none.
+            final boolean blocked = rebinding.stream().allMatch(InetAddress::isAnyLocalAddress);
+            final String addresses = rebinding.stream().map(InetAddresses::toAddrString).distinct()
+                    .collect(Collectors.joining(", "));
+            final Outcome outcome = blocked ? Outcome.BLOCKED_UPSTREAM : Outcome.REBIND;
+            final String why = "upstream answered " + addresses + (blocked ? "" : ", a private address: dropped");
+            for (final Waiter waiter : waiters) {
+                waiter.reply().answer(Answer.of(Rcodes.NOERROR));
+                record(waiter.request(), outcome, Rcodes.name(Rcodes.NOERROR), ImmutableList.of(), upstream, why);
+            }
+            return;
+        }
+        cache_.put(key, response, NettyLoop.now());
+        final List<String> answers = response.summaries(MAX_LOGGED_ANSWERS);
+        for (final Waiter waiter : waiters) {
+            waiter.reply().relay(forClient(response, waiter.request()));
+            record(waiter.request(), Outcome.FORWARDED, Rcodes.name(response.rcode()), answers, upstream, null);
+        }
+    }
+
+    private Local fromHosts(
+            final EtcHosts.Entry entry,
+            final int type) {
+        final List<InetAddress> addresses = switch (type) {
+            case RecordTypes.A -> entry.ipv4();
+            case RecordTypes.AAAA -> entry.ipv6();
+            case RecordTypes.ANY -> entry.addresses();
+            default -> ImmutableList.of();
+        };
+        final List<Answer.Record> records = addresses.stream()
+                .map(this::hostsRecord)
+                .collect(ImmutableList.toImmutableList());
+        final Answer answer = new Answer(Rcodes.NOERROR, true, records);
+        final String none = records.isEmpty() ? "no " + RecordTypes.name(type) + " record in the hosts file" : null;
+        if (entry.isBlocked()) {
+            return new Local(Outcome.BLOCKED, answer, none != null ? none : "in the hosts file as "
+                    + InetAddresses.toAddrString(entry.addresses().get(0)));
+        }
+        return new Local(Outcome.HOSTS, answer, none);
+    }
+
+    private Answer.Record hostsRecord(
+            final InetAddress address) {
+        final int type = address instanceof Inet4Address ? RecordTypes.A : RecordTypes.AAAA;
+        return new Answer.Record(type, hostsTtlSeconds_, address, null);
+    }
+
+    private static Local notFound(
+            final String why) {
+        return new Local(Outcome.LOCAL, new Answer(Rcodes.NXDOMAIN, true, ImmutableList.of()), why);
+    }
+
+    private void refuse(
+            final Request request,
+            final Reply reply,
+            final int rcode,
+            final String why) {
+        reply.answer(Answer.of(rcode));
+        record(request, Outcome.REFUSED, Rcodes.name(rcode), ImmutableList.of(), null, why);
+    }
+
+    private static ResponseCache.Key key(
+            final String name,
+            final Request request) {
+        return new ResponseCache.Key(name, request.type(), request.dnsClass(), request.edns() != null,
+                request.edns() != null && request.edns().dnssecOk(), request.checkingDisabled());
+    }
+
+    /**
+     * An upstream (or cached) answer for one client: its ID, its spelling of the name, and short
+     * enough for it.
+     */
+    private static byte[] forClient(
+            final Message response,
+            final Request request) {
+        return response.withId(request.id())
+                .withQuestionName(request.name())
+                .truncatedTo(request.maxResponseLength())
+                .toBytes();
+    }
+
+    private static List<String> summaries(
+            final Answer answer) {
+        return answer.records().stream()
+                .map(r -> r.address() != null ? InetAddresses.toAddrString(r.address()) : "PTR " + r.target())
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    private void record(
+            final Request request,
+            final Outcome outcome,
+            final String rcode,
+            final List<String> answers,
+            final String upstream,
+            final String detail) {
+        outcomes_[outcome.ordinal()]++;
+        rate_.add(NettyLoop.now(), outcome);
+        final String name = request.name() == null ? "" : Names.normalize(request.name());
+        log_.add(Instant.now(), InetAddresses.toAddrString(request.client().getAddress()),
+                request.transport().name(), name.isEmpty() && request.name() != null ? "." : name,
+                RecordTypes.name(request.type()), outcome, rcode, answers, upstream,
+                TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - request.startNanos()), detail);
+    }
+
+}

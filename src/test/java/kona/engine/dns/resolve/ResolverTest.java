@@ -1,0 +1,230 @@
+/*
+ * Copyright (c) 2026 Mark S. Kolich
+ * https://mark.koli.ch
+ *
+ * Permission is hereby granted, free of charge, to any person
+ * obtaining a copy of this software and associated documentation
+ * files (the "Software"), to deal in the Software without
+ * restriction, including without limitation the rights to use,
+ * copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following
+ * conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+ * OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+ * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ */
+
+package kona.engine.dns.resolve;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Lists;
+import com.google.common.net.InetAddresses;
+import kona.FakeUpstream;
+import kona.TestDns;
+import kona.engine.dns.cache.ResponseCache;
+import kona.engine.dns.Message;
+import kona.engine.dns.Rcodes;
+import kona.engine.hosts.EtcHosts;
+import kona.engine.metrics.Outcome;
+import kona.engine.metrics.QueryLog;
+import kona.engine.metrics.RateMeter;
+import kona.engine.net.Cidr;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The resolver's decisions, without sockets: a fake upstream that records what it's asked and
+ * answers when told to.
+ */
+public final class ResolverTest {
+
+    private static final Rules RULES = new Rules(true, true, ImmutableList.of("home.foobar"), ImmutableList.of("lan"),
+            true, true, ImmutableList.of("rebind-ok.foobar"));
+    private static final InetSocketAddress LAN_CLIENT = new InetSocketAddress("192.168.1.50", 5353);
+    private static final InetSocketAddress UPSTREAM = new InetSocketAddress("192.0.2.53", 53);
+
+    private final List<Asked> asked_ = Lists.newArrayList();
+    private QueryLog log_;
+    private Resolver resolver_;
+
+    private record Asked(
+            String name,
+            int type,
+            Resolver.Upstream.Callback callback) {
+
+    }
+
+    private static final class Captured implements Resolver.Reply {
+
+        private Answer answer_;
+        private byte[] relayed_;
+
+        @Override
+        public void answer(
+                final Answer answer) {
+            answer_ = answer;
+        }
+
+        @Override
+        public void relay(
+                final byte[] message) {
+            relayed_ = message;
+        }
+
+    }
+
+    @BeforeEach
+    public void setUp() {
+        log_ = new QueryLog(100);
+        resolver_ = new Resolver(RULES, 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
+                (name, type, dnsClass, rd, z, edns, callback) -> asked_.add(new Asked(name, type, callback)),
+                new ResponseCache(100, 0L, 86_400L, false), log_, new RateMeter(0L),
+                EtcHosts.parse("test", "192.168.1.10 foobar.home.foobar foobar\n0.0.0.0 ads.example.com\n"));
+    }
+
+    private static Request request(
+            final int id,
+            final String name,
+            final int type) {
+        return new Request(LAN_CLIENT, Request.Transport.UDP, id, 0, 1, name, type, 1, true, 0, null,
+                System.nanoTime());
+    }
+
+    private Captured resolve(
+            final Request request) {
+        final Captured reply = new Captured();
+        resolver_.resolve(request, reply);
+        return reply;
+    }
+
+    private static Message upstreamAnswer(
+            final String name,
+            final String address) throws Exception {
+        final FakeUpstream.Query query = new FakeUpstream.Query(name, TestDns.A, 1, false, false, false,
+                TestDns.query(1, name, TestDns.A), UPSTREAM);
+        return Message.parse(FakeUpstream.answer(query, TestDns.NOERROR, false,
+                ImmutableList.of(FakeUpstream.ipv4(300, address)), ImmutableList.of()));
+    }
+
+    private Outcome lastOutcome() {
+        final List<QueryLog.QueryEvent> events = log_.all();
+        return events.get(events.size() - 1).outcome();
+    }
+
+    @Test
+    public void answersFromTheHostsFileFirst() {
+        final Captured reply = resolve(request(1, "Foobar.home.foobar", TestDns.A));
+        assertEquals(TestDns.NOERROR, reply.answer_.rcode());
+        assertTrue(reply.answer_.authoritative());
+        assertEquals("192.168.1.10", reply.answer_.records().get(0).address().getHostAddress());
+        assertEquals(7200L, reply.answer_.records().get(0).ttl());
+        assertEquals(Outcome.HOSTS, lastOutcome());
+        assertEquals(Outcome.BLOCKED, resolver_.local("ads.example.com", TestDns.AAAA).orElseThrow().outcome());
+        assertTrue(asked_.isEmpty());
+    }
+
+    @Test
+    public void limitsHowManyQueriesWaitOnOneQuestion() throws Exception {
+        final List<Captured> waiting = Lists.newArrayList();
+        for (int i = 0; i < Resolver.MAX_WAITING; i++) {
+            waiting.add(resolve(request(i, "slow.example.com", TestDns.A)));
+        }
+        final Captured onePastTheLimit = resolve(request(1_000, "slow.example.com", TestDns.A));
+        assertEquals(Rcodes.SERVFAIL, onePastTheLimit.answer_.rcode());
+        assertEquals(Outcome.FAILED, lastOutcome());
+        assertEquals(1, asked_.size());
+        asked_.get(0).callback().answered(upstreamAnswer("slow.example.com", "192.0.2.9"), UPSTREAM);
+        for (final Captured reply : waiting) {
+            assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.9")),
+                    Message.parse(reply.relayed_).addresses());
+        }
+    }
+
+    @Test
+    public void sharesOneUpstreamQuestionAmongClientsAndRelaysToEach() throws Exception {
+        final Captured first = resolve(request(1, "Shared.Example.com", TestDns.A));
+        final Captured second = resolve(request(2, "shared.example.COM", TestDns.A));
+        assertEquals(1, asked_.size());
+        assertEquals("shared.example.com", asked_.get(0).name());
+        asked_.get(0).callback().answered(upstreamAnswer("shared.example.com", "192.0.2.5"), UPSTREAM);
+        final Message one = Message.parse(first.relayed_);
+        final Message two = Message.parse(second.relayed_);
+        assertEquals(1, one.id());
+        assertEquals(2, two.id());
+        assertEquals("Shared", new String(first.relayed_, 13, 6, StandardCharsets.US_ASCII));
+        assertEquals("shared", new String(second.relayed_, 13, 6, StandardCharsets.US_ASCII));
+        // And then from the cache.
+        final Captured third = resolve(request(3, "shared.example.com", TestDns.A));
+        assertEquals(3, Message.parse(third.relayed_).id());
+        assertEquals(Outcome.CACHED, lastOutcome());
+        assertEquals(1, asked_.size());
+    }
+
+    @Test
+    public void answersServfailPastTheLimitOfQuestionsWaiting() {
+        resolve(request(1, "one.example.com", TestDns.A));
+        resolve(request(2, "two.example.com", TestDns.A));
+        final Captured third = resolve(request(3, "three.example.com", TestDns.A));
+        assertEquals(TestDns.SERVFAIL, third.answer_.rcode());
+        assertEquals(Outcome.FAILED, lastOutcome());
+        asked_.get(0).callback().failed("no answer");
+        assertEquals(Outcome.FAILED, lastOutcome());
+        assertEquals(1, resolver_.counters().pending());
+    }
+
+    @Test
+    public void dropsPrivateAddressesFromUpstreamUnlessAllowed() throws Exception {
+        final Captured rebind = resolve(request(1, "evil.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("evil.example.com", "10.0.0.5"), UPSTREAM);
+        assertEquals(0, rebind.answer_.records().size());
+        assertNull(rebind.relayed_);
+        assertEquals(Outcome.REBIND, lastOutcome());
+
+        final Captured localhost = resolve(request(2, "local.example.com", TestDns.A));
+        asked_.get(1).callback().answered(upstreamAnswer("local.example.com", "127.0.0.1"), UPSTREAM);
+        assertTrue(localhost.relayed_ != null, "rebind-localhost-ok");
+
+        final Captured ok = resolve(request(3, "nas.rebind-ok.foobar", TestDns.A));
+        asked_.get(2).callback().answered(upstreamAnswer("nas.rebind-ok.foobar", "192.168.1.5"), UPSTREAM);
+        assertTrue(ok.relayed_ != null, "rebind-domain-ok");
+    }
+
+    @Test
+    public void ignoresClientsOutsideTheAllowedNetworks() {
+        final Captured reply = new Captured();
+        resolver_.resolve(new Request(new InetSocketAddress("203.0.113.9", 5353), Request.Transport.UDP, 1, 0, 1,
+                "example.com", TestDns.A, 1, true, 0, null, System.nanoTime()), reply);
+        assertNull(reply.answer_);
+        assertNull(reply.relayed_);
+        assertEquals(Outcome.REFUSED, lastOutcome());
+        assertTrue(asked_.isEmpty());
+    }
+
+    @Test
+    public void previewsWithoutCounting() {
+        assertEquals(Outcome.HOSTS, resolver_.preview("foobar", TestDns.A).outcome());
+        assertEquals(Outcome.LOCAL, resolver_.preview("printer", TestDns.A).outcome(), "domain-needed");
+        assertEquals(Outcome.FORWARDED, resolver_.preview("example.com", TestDns.A).outcome());
+        assertEquals(0L, resolver_.counters().queries());
+        assertTrue(asked_.isEmpty());
+    }
+
+}
