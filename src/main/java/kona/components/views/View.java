@@ -120,9 +120,113 @@ public final class View {
     }
 
     /**
+     * A chart's size: how many points, and the SVG viewBox they are drawn in.
+     *
+     * @param points the number of points across 24 hours
+     * @param width the viewBox width
+     * @param height the viewBox height
+     */
+    public record Chart(
+            int points,
+            int width,
+            int height) {
+
+    }
+
+    /**
+     * Queries over the last 24 hours, by where they were answered, as the live chart counts them:
+     * three polylines ("x,y x,y ...") in {@code chart}'s viewBox, on one scale so they compare.
+     *
+     * @param here the line of queries answered here (hosts file, cache, local names)
+     * @param upstream the line of queries answered by upstream
+     * @param blocked the line of queries blocked, here or upstream
+     * @param latency upstream's median round trip, as an SVG path on a scale of its own, broken where
+     *     nothing was forwarded; empty for none (a client's chart has none)
+     * @param totalHere how many were answered here, e.g. "12,345"
+     * @param totalUpstream how many were answered by upstream
+     * @param totalBlocked how many were blocked
+     * @param typicalLatency upstream's median round trip over the 24 hours, e.g. "31 ms"; empty for
+     *     none
+     * @param summary the totals and the busiest minute, in words, for screen readers
+     * @param chart the chart's size
+     */
+    public record Day(
+            String here,
+            String upstream,
+            String blocked,
+            String latency,
+            String totalHere,
+            String totalUpstream,
+            String totalBlocked,
+            String typicalLatency,
+            String summary,
+            Chart chart) {
+
+    }
+
+    /**
+     * One client on the Clients page.
+     *
+     * @param address its address
+     * @param name its name in the hosts file, or null
+     * @param lastSeen when it last asked, e.g. "Nov 29 15:02:05"
+     * @param ago how long ago that was, e.g. "12s ago"
+     * @param queries its queries in the last 24 hours, e.g. "1,234"
+     * @param blockedShare the share of those blocked, e.g. "18%"
+     * @param day its last 24 hours, by where its queries were answered
+     */
+    public record ClientRow(
+            String address,
+            String name,
+            String lastSeen,
+            String ago,
+            String queries,
+            String blockedShare,
+            Day day) {
+
+    }
+
+    /**
+     * The Clients page: every client that has asked anything since Kona started, busiest first.
+     *
+     * @param clients the clients
+     * @param note what the list covers, e.g. "Since Nov 29 15:02:05, in memory: ..."
+     */
+    public record Clients(
+            List<ClientRow> clients,
+            String note) {
+
+    }
+
+    /**
+     * One client's page.
+     *
+     * @param address its address
+     * @param name its name in the hosts file, or null
+     * @param tiles its headline numbers
+     * @param day its last 24 hours, by where its queries were answered
+     * @param recent its newest queries in the query log
+     * @param window what the query log covers for it, e.g. "its last 230 queries"
+     * @param topNames the names it asks about most
+     * @param topBlocked the blocked names it asks about most
+     */
+    public record ClientDetail(
+            String address,
+            String name,
+            List<Tile> tiles,
+            Day day,
+            List<Query> recent,
+            String window,
+            List<Top> topNames,
+            List<Top> topBlocked) {
+
+    }
+
+    /**
      * The overview.
      *
      * @param tiles the headline numbers
+     * @param day the last 24 hours' queries, by where they were answered
      * @param recent the newest queries
      * @param window what the top lists cover, "the last 10,000 queries"
      * @param topNames the names asked about most
@@ -132,6 +236,7 @@ public final class View {
      */
     public record Overview(
             List<Tile> tiles,
+            Day day,
             List<Query> recent,
             String window,
             List<Top> topNames,

@@ -35,6 +35,7 @@ import kona.engine.dns.cache.ResponseCache;
 import kona.engine.dns.Message;
 import kona.engine.dns.Rcodes;
 import kona.engine.hosts.EtcHosts;
+import kona.engine.metrics.ClientHistory;
 import kona.engine.metrics.Outcome;
 import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.RateMeter;
@@ -63,6 +64,7 @@ public final class ResolverTest {
 
     private final List<Asked> asked_ = Lists.newArrayList();
     private QueryLog log_;
+    private ClientHistory clients_;
     private Resolver resolver_;
 
     private record Asked(
@@ -94,9 +96,10 @@ public final class ResolverTest {
     @BeforeEach
     public void setUp() {
         log_ = new QueryLog(100);
+        clients_ = new ClientHistory();
         resolver_ = new Resolver(RULES, 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
                 (name, type, dnsClass, rd, z, edns, callback) -> asked_.add(new Asked(name, type, callback)),
-                new ResponseCache(100, 0L, 86_400L, false), log_, new RateMeter(0L),
+                new ResponseCache(100, 0L, 86_400L, false), log_, new RateMeter(0L), clients_,
                 EtcHosts.parse("test", "192.168.1.10 foobar.home.foobar foobar\n0.0.0.0 ads.example.com\n"));
     }
 
@@ -236,6 +239,15 @@ public final class ResolverTest {
         assertNull(again.relayed_);
         assertEquals(Outcome.REBIND, lastOutcome());
         assertEquals(2L, resolver_.counters().blockedFromCache());
+    }
+
+    @Test
+    public void keepsEachAllowedClientsHistoryButNoOneElses() {
+        resolve(request(1, "foobar.home.foobar", TestDns.A));
+        resolve(new Request(new InetSocketAddress("203.0.113.9", 5353), Request.Transport.UDP, 2, 0, 1,
+                "foobar.home.foobar", TestDns.A, 1, true, 0, null, System.nanoTime()));
+        assertEquals(1, clients_.size(), "not the client outside the allowed networks");
+        assertEquals(1L, clients_.snapshot(0L, "192.168.1.50").orElseThrow().here());
     }
 
     @Test

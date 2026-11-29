@@ -4,6 +4,8 @@ import { createRouter, createWebHistory } from 'vue-router';
 import App from './App.vue';
 import OverviewView from './views/OverviewView.vue';
 import QueriesView from './views/QueriesView.vue';
+import ClientsView from './views/ClientsView.vue';
+import ClientView from './views/ClientView.vue';
 import HostsView from './views/HostsView.vue';
 import ConfigView from './views/ConfigView.vue';
 import DiagnosticsView from './views/DiagnosticsView.vue';
@@ -26,6 +28,13 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'overview', component: OverviewView, meta: { section: 'overview' } },
     { path: '/queries', name: 'queries', component: QueriesView, meta: { section: 'queries', title: 'Queries' } },
+    { path: '/clients', name: 'clients', component: ClientsView, meta: { section: 'clients', title: 'Clients' } },
+    {
+      path: '/clients/:address',
+      name: 'client',
+      component: ClientView,
+      meta: { section: 'clients', title: (to) => to.params.address },
+    },
     { path: '/hosts', name: 'hosts', component: HostsView, meta: { section: 'hosts', title: 'Hosts file' } },
     { path: '/config', name: 'config', component: ConfigView, meta: { section: 'config', title: 'Configuration' } },
     {

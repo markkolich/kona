@@ -29,6 +29,7 @@ package kona.controllers.api.v1;
 import curacao.annotations.Controller;
 import curacao.annotations.Injectable;
 import curacao.annotations.Route;
+import curacao.annotations.parameters.Path;
 import curacao.annotations.parameters.Query;
 import curacao.entities.CuracaoEntity;
 import kona.components.KonaJacksonObjectMapper;
@@ -42,8 +43,13 @@ import kona.entities.api.response.ApiResponseEntity;
 import kona.entities.api.response.v1.StatusResponse;
 import org.apache.commons.lang3.StringUtils;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+
 import static curacao.annotations.Route.Method.GET;
 import static curacao.core.servlet.HttpStatus.SC_BAD_REQUEST;
+import static curacao.core.servlet.HttpStatus.SC_NOT_FOUND;
 
 /**
  * The pages as JSON, as in Espresso: each route serves the record its page draws ({@link View}),
@@ -128,10 +134,41 @@ public final class Dashboard extends AbstractApiController {
         return ok(views_.lookup(name, recordType));
     }
 
+    @Route(value = "^/api/v1/clients$",
+            methods = GET)
+    public ApiResponseEntity<View.Clients> clients() throws Exception {
+        return ok(views_.clients());
+    }
+
+    /**
+     * One client, by its address (percent-encoded in the path, as an IPv6 address may need).
+     */
+    @Route(value = "^/api/v1/clients/(?<address>[^/]+)$",
+            methods = GET)
+    public CuracaoEntity client(
+            @Path("address") final String encodedAddress) throws Exception {
+        final String address = decode(encodedAddress);
+        final Optional<View.ClientDetail> client = views_.client(address);
+        if (client.isEmpty()) {
+            return status(SC_NOT_FOUND, new StatusResponse.Error("No queries from " + address + " since Kona started"));
+        }
+        return ok(client.get());
+    }
+
     @Route(value = "^/api/v1/diagnostics$",
             methods = GET)
     public ApiResponseEntity<View.Diagnostics> diagnostics() throws Exception {
         return ok(views_.diagnostics());
+    }
+
+    private static String decode(
+            final String segment) {
+        try {
+            return URLDecoder.decode(segment.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (final IllegalArgumentException e) {
+            // A malformed escape: taken as written, which then simply matches no client.
+            return segment;
+        }
     }
 
 }

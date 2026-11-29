@@ -26,8 +26,9 @@ forwards everything else to upstream servers (e.g., NextDNS), and shows every qu
   name in it is answered for every record type, so a blocked name does not hit the upstream.
 - **Every query, live.** A control panel shows each query as it arrives: which device asked (named from
   the hosts file), how it was answered (hosts file, blocked, cached, forwarded, blocked upstream), the
-  answer and how long it took, with queries per second live and the names, blocked names and clients
-  asked most. A lookup shows how any name would be answered, without asking anyone.
+  answer and how long it took, with queries per second live, the last 24 hours with upstream's latency
+  through the day, and the names, blocked names and clients asked most. Each device has a page of its
+  own, with its last 24 hours. A lookup shows how any name would be answered, without asking anyone.
 - **Any upstream, all at once.** Every question goes to each upstream server (NextDNS, Cloudflare, ...)
   at once and the first good answer wins, so one slow or failed server costs nothing; answers too big
   for UDP are asked again over TCP. Answers are cached for their TTL, counted down as they're served.
@@ -73,10 +74,14 @@ in `kona.rules.reserved-domains`.
 In dev, access the admin control view at http://localhost:8080/kona/.
 
 - **Overview**: queries in the last minute, how many were answered here (hosts file, cache, local names)
-  and blocked, upstream latency, a live chart of queries per second, the latest queries, and the names,
-  blocked names and clients asked most.
+  and blocked, upstream latency, a live chart of queries per second, a chart of the last 24 hours
+  (answered here, by upstream, blocked, and upstream's median round trip as a dashed line), the latest
+  queries, and the names, blocked names and clients asked most.
 - **Queries**: every query as it arrives, with who asked, how it was answered (hosts file, blocked,
   cached, forwarded, blocked upstream, ...), the answer and how long it took. Pause and filter.
+- **Clients**: every device asking Kona, named from the hosts file, busiest first, each with its last 24
+  hours; and a page for each, with its numbers, its chart, its latest queries and the names it asks
+  most.
 - **Hosts file**: what was read, and a lookup that says how Kona would answer any name, without asking
   anyone.
 - **Configuration** and **Diagnostics**: every setting with its dnsmasq equivalent; counters, the cache,

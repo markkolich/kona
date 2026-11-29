@@ -43,6 +43,7 @@ import kona.engine.dns.cache.ResponseCache;
 import kona.engine.hosts.EtcHosts;
 import kona.engine.dns.loop.NettyLoop;
 import kona.engine.metrics.QueryLog;
+import kona.engine.metrics.ClientHistory;
 import kona.engine.metrics.RateMeter;
 import kona.engine.dns.resolve.Resolver;
 import kona.engine.dns.server.TcpFrontend;
@@ -98,6 +99,7 @@ public final class DnsServer implements CuracaoComponent {
     private final ResponseCache cache_;
     private final QueryLog log_;
     private final RateMeter rate_;
+    private final ClientHistory clients_;
     private final Resolver resolver_;
     private final TcpFrontend tcpFrontend_;
     private final Channel udp_;
@@ -145,8 +147,9 @@ public final class DnsServer implements CuracaoComponent {
                     config.getCacheMaxTtl().toSeconds(), config.isCacheNegative());
             log_ = new QueryLog(config.getQueryLogSize());
             rate_ = new RateMeter(NettyLoop.now());
+            clients_ = new ClientHistory();
             resolver_ = new Resolver(config.getRules(), config.getHostsTtl().toSeconds(),
-                    config.getUpstreamMaxPending(), config.getAllow(), forwarder_, cache_, log_, rate_,
+                    config.getUpstreamMaxPending(), config.getAllow(), forwarder_, cache_, log_, rate_, clients_,
                     hostsFile_.hosts());
             final UdpFrontend udpFrontend = new UdpFrontend(resolver_);
             tcpFrontend_ = new TcpFrontend(resolver_, config.getTcpIdleTimeout().toMillis(),
@@ -329,6 +332,13 @@ public final class DnsServer implements CuracaoComponent {
      */
     public RateMeter getRate() {
         return rate_;
+    }
+
+    /**
+     * Loop confined: use only inside {@link #call}.
+     */
+    public ClientHistory getClients() {
+        return clients_;
     }
 
     /**

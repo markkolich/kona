@@ -28,7 +28,10 @@ package kona.engine.metrics;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public final class RateMeterTest {
 
@@ -49,6 +52,58 @@ public final class RateMeterTest {
         assertEquals(2L, live.blocked().get(last));
         assertEquals(5L, meter.snapshot(12_000L).lastMinute());
         assertEquals(1.0, meter.snapshot(12_000L).perSecond());
+    }
+
+    @Test
+    public void keepsEachMinuteOfTheLastDayBySeries() {
+        final RateMeter meter = new RateMeter(0L);
+        meter.add(1_000L, Outcome.HOSTS);
+        meter.add(2_000L, Outcome.FORWARDED);
+        meter.add(61_000L, Outcome.BLOCKED_UPSTREAM);
+        meter.add(61_500L, Outcome.CACHED);
+        final RateMeter.Day day = meter.day(90_000L);
+        assertEquals(RateMeter.DAY_MINUTES, day.here().size());
+        final int last = RateMeter.DAY_MINUTES - 1;
+        assertEquals(1L, day.here().get(last - 1), "the minute before");
+        assertEquals(1L, day.upstream().get(last - 1));
+        assertEquals(1L, day.here().get(last), "the minute under way");
+        assertEquals(1L, day.blocked().get(last));
+
+        // A day on, the first minute has gone and the second is the oldest; a day after that, both.
+        final long day1 = RateMeter.DAY_MINUTES * RateMeter.MINUTE_MILLIS;
+        final RateMeter.Day later = meter.day(day1 + 1_000L);
+        assertEquals(1L, later.here().get(0));
+        assertEquals(0L, later.upstream().stream().mapToLong(Long::longValue).sum());
+        final RateMeter.Day muchLater = meter.day(3 * day1);
+        assertEquals(0L, muchLater.here().stream().mapToLong(Long::longValue).sum());
+        assertEquals(0L, muchLater.blocked().stream().mapToLong(Long::longValue).sum());
+    }
+
+    @Test
+    public void keepsEachMinutesMedianUpstreamRoundTrip() {
+        final RateMeter meter = new RateMeter(0L);
+        for (final long micros : new long[] {30_000L, 10_000L, 20_000L}) {
+            meter.upstreamLatency(1_000L, micros);
+        }
+        meter.upstreamLatency(61_000L, 50_000L);
+        final List<Long> latency = meter.day(90_000L).upstreamMicros();
+        final int last = RateMeter.DAY_MINUTES - 1;
+        assertEquals(20_000L, latency.get(last - 1), "the median of a minute that has ended");
+        assertEquals(50_000L, latency.get(last), "the minute under way, so far");
+        assertEquals(-1L, latency.get(last - 2), "a minute nothing was forwarded");
+        // Long after, all of it gone.
+        assertTrue(meter.day(3 * RateMeter.DAY_MINUTES * RateMeter.MINUTE_MILLIS).upstreamMicros().stream()
+                .allMatch(m -> m == -1L));
+    }
+
+    @Test
+    public void samplesABusyMinutesRoundTripsWithoutGrowing() {
+        final RateMeter meter = new RateMeter(0L);
+        // Ten times the samples kept, all 5 ms but for a few slow ones: the median stays 5 ms.
+        for (int i = 0; i < RateMeter.MAX_SAMPLES_PER_MINUTE * 10; i++) {
+            meter.upstreamLatency(1_000L, i % 100 == 0 ? 900_000L : 5_000L);
+        }
+        assertEquals(5_000L, meter.day(1_000L).upstreamMicros().get(RateMeter.DAY_MINUTES - 1));
     }
 
     @Test

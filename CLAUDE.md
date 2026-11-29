@@ -75,17 +75,23 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     TTLs clamped to `min-ttl`/`max-ttl` when stored and counted down when served. Negative answers only with
     `kona.cache.negative` and an SOA.
   - `engine/metrics/`: `QueryLog` (ring of the last `kona.query-log.size` queries with sequence numbers, for
-    the live tail), `RateMeter` (queries per second by series for the live chart), `Outcome`.
+    the live tail), `RateMeter` (queries per second by series for the live chart, and each minute of the
+    last 24 hours by series with its median upstream round trip, for the day chart), `ClientHistory` (each
+    allowed client's quarter hours of the last 24 hours by series, at most 512 clients, the quietest
+    dropped), `Outcome`. All in memory: a restart starts them over.
 - `components/views/` is the pages' one model, as in Espresso: `Views` builds each page's record in `View`,
-  formatted by `Formats`, and `controllers/api/v1/Dashboard` serves them: `/overview`, `/rate`, `/queries`
-  (`?after=<seq>&limit=`), `/hosts`, `/lookup?name=&type=` (what Kona would answer, asking no one),
-  `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config` (`components/config/ConfigSummary`,
+  formatted by `Formats`, with the 24-hour charts as SVG points from `Charts` (as Espresso's), and
+  `controllers/api/v1/Dashboard` serves them: `/overview`, `/rate`, `/queries` (`?after=<seq>&limit=`),
+  `/clients`, `/clients/{address}` (percent-encoded; 404 for a client not heard from), `/hosts`,
+  `/lookup?name=&type=` (what Kona would answer, asking no one), `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config` (`components/config/ConfigSummary`,
   each setting with its source and the dnsmasq option it replaces).
 - **Front end**, exactly as in Espresso: `controllers/Index` renders `templates/index.ftl` for every GET
   outside `/api/` and `/static/`; the Vue 3 + vue-router app in `src/main/webapp/vue` (Vite 8) mounts on `#app`.
   `ViteManifest` reads `static/app/manifest.json` or points at the Vite dev server. Pages: `/` (overview:
-  tiles, `LiveRate.vue`, latest queries, top lists), `/queries` (live tail: polls `/queries?after=` every
-  second, keeps 500 rows, pause, filter), `/hosts` (file stats and the lookup), `/config`, `/diagnostics`.
+  tiles, `LiveRate.vue`, the 24-hour `DayChart.vue`, latest queries, top lists), `/queries` (live tail:
+  polls `/queries?after=` every second, keeps 500 rows, pause, filter), `/clients` and `/clients/:address`
+  (each client's `DayChart`, queries and top lists), `/hosts` (file stats and the lookup), `/config`,
+  `/diagnostics`.
   `LiveRate.vue` is Espresso's `LiveThroughput.vue` with three series: drawn every animation frame for a
   clock, 2 s behind, snapped to device pixels. The frontend-maven-plugin installs Node into
   `src/main/webapp/node`; `npm ci` needs `package-lock.json` committed.

@@ -141,6 +141,23 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
         assertEquals("ads.example.com", overview.path("recent").get(0).path("name").asText(), "newest first");
         assertEquals("ads.example.com", overview.path("topBlocked").get(0).path("name").asText());
         assertTrue(overview.path("topClients").get(0).path("count").asLong() >= 1L);
+        // The 24-hour chart: three lines of 96 points, and the blocked query counted.
+        final JsonNode day = overview.path("day");
+        assertEquals(96, day.path("here").asText().split(" ").length);
+        assertEquals(96, day.path("blocked").asText().split(" ").length);
+        assertTrue(day.path("totalBlocked").asLong() >= 1L, day.toString());
+        assertEquals(288, day.path("chart").path("width").asInt());
+
+        // Clients: every client answered, and each one's page.
+        final JsonNode clients = getJson("/clients");
+        final JsonNode client = clients.path("clients").get(0);
+        assertEquals("127.0.0.1", client.path("address").asText());
+        assertEquals(96, client.path("day").path("here").asText().split(" ").length);
+        final JsonNode page = getJson("/clients/127.0.0.1");
+        assertEquals("127.0.0.1", page.path("address").asText());
+        assertEquals("ads.example.com", page.path("topBlocked").get(0).path("name").asText());
+        assertEquals("", page.path("day").path("latency").asText(), "upstream latency is the overview's");
+        assertEquals(404, get("/clients/192.0.2.250").statusCode());
 
         final JsonNode rate = getJson("/rate");
         assertEquals(RateMeter.LIVE_SECONDS, rate.path("here").size());

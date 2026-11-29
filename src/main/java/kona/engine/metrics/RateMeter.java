@@ -30,11 +30,15 @@ import com.google.common.collect.ImmutableList;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.SplittableRandom;
 
 /**
  * Queries per second, each second of the last minute, by where they were answered: here (the
  * hosts file, the cache, or not found locally), by upstream, or blocked. The overview's live chart,
- * as Espresso's {@code ThroughputMeter} is its live throughput chart. In memory only.
+ * as Espresso's {@code ThroughputMeter} is its live throughput chart. Also each minute of the last
+ * 24 hours, the same way, for the overview's day chart (as Espresso's {@code TrafficHistory}), with
+ * each minute's median upstream round trip. In memory only: all of it starts again from nothing when
+ * Kona restarts.
  *
  * <p>Times are the event loop's monotonic milliseconds. Confined to the event loop.
  */
@@ -51,7 +55,18 @@ public final class RateMeter {
      */
     public static final int WINDOW_SECONDS = 5;
 
+    public static final long MINUTE_MILLIS = 60_000L;
+
+    public static final int DAY_MINUTES = 24 * 60;
+
+    /**
+     * At most this many round trips are kept of a minute to take its median: past it, each new one
+     * replaces a random one kept (a reservoir sample), so a busy minute costs no more memory.
+     */
+    /* package */ static final int MAX_SAMPLES_PER_MINUTE = 256;
+
     private static final long SECOND_MILLIS = 1_000L;
+    private static final long NONE = -1L;
     private static final int SECONDS = 64;
     private static final int MINUTE = 60;
 
@@ -60,7 +75,15 @@ public final class RateMeter {
     /**
      * The absolute second ({@code now / 1000}) still being counted.
      */
+    private final long[][] minutes_ = new long[Outcome.Series.values().length][DAY_MINUTES];
+    private final long[] medianMicros_ = new long[DAY_MINUTES];
+    private final long[] samples_ = new long[MAX_SAMPLES_PER_MINUTE];
+    private final SplittableRandom random_ = new SplittableRandom();
+
     private long second_;
+    private long minute_;
+    private int sampled_;
+    private long seen_;
 
     /**
      * Each of the last {@link #LIVE_SECONDS} complete seconds, oldest first, in queries.
@@ -85,6 +108,25 @@ public final class RateMeter {
      * @param lastMinute queries in the last 60 complete seconds
      * @param perSecond queries per second, averaged over the last few seconds
      */
+    /**
+     * Each minute of the last 24 hours, oldest first, the minute still under way last.
+     *
+     * @param minuteMillis how long each entry is
+     * @param here queries answered here each minute
+     * @param upstream queries answered by upstream each minute
+     * @param blocked queries blocked each minute
+     * @param upstreamMicros each minute's median upstream round trip, in microseconds, or -1 for a
+     *     minute nothing was forwarded
+     */
+    public record Day(
+            long minuteMillis,
+            List<Long> here,
+            List<Long> upstream,
+            List<Long> blocked,
+            List<Long> upstreamMicros) {
+
+    }
+
     public record Snapshot(
             long lastMinute,
             double perSecond) {
@@ -94,13 +136,17 @@ public final class RateMeter {
     public RateMeter(
             final long now) {
         second_ = Math.floorDiv(now, SECOND_MILLIS);
+        minute_ = Math.floorDiv(now, MINUTE_MILLIS);
+        Arrays.fill(medianMicros_, NONE);
     }
 
     public void add(
             final long now,
             final Outcome outcome) {
         advance(now);
+        advanceMinutes(now);
         counts_[outcome.getSeries().ordinal()][slot(second_)]++;
+        minutes_[outcome.getSeries().ordinal()][minuteSlot(minute_)]++;
     }
 
     public Live live(
@@ -117,6 +163,47 @@ public final class RateMeter {
                 .collect(ImmutableList.toImmutableList());
         return new Live(second_ - 1, series.get(Outcome.Series.HERE.ordinal()),
                 series.get(Outcome.Series.UPSTREAM.ordinal()), series.get(Outcome.Series.BLOCKED.ordinal()));
+    }
+
+    /**
+     * A forwarded query's round trip to upstream, for this minute's median.
+     */
+    public void upstreamLatency(
+            final long now,
+            final long micros) {
+        advanceMinutes(now);
+        seen_++;
+        if (sampled_ < MAX_SAMPLES_PER_MINUTE) {
+            samples_[sampled_++] = micros;
+            return;
+        }
+        final long replace = random_.nextLong(seen_);
+        if (replace < MAX_SAMPLES_PER_MINUTE) {
+            samples_[(int) replace] = micros;
+        }
+    }
+
+    public Day day(
+            final long now) {
+        advanceMinutes(now);
+        final List<List<Long>> series = Arrays.stream(Outcome.Series.values())
+                .map(s -> {
+                    final ImmutableList.Builder<Long> minutes = ImmutableList.builderWithExpectedSize(DAY_MINUTES);
+                    for (long minute = minute_ - DAY_MINUTES + 1; minute <= minute_; minute++) {
+                        minutes.add(minutes_[s.ordinal()][minuteSlot(minute)]);
+                    }
+                    return (List<Long>) minutes.build();
+                })
+                .collect(ImmutableList.toImmutableList());
+        final ImmutableList.Builder<Long> latency = ImmutableList.builderWithExpectedSize(DAY_MINUTES);
+        for (long minute = minute_ - DAY_MINUTES + 1; minute < minute_; minute++) {
+            latency.add(medianMicros_[minuteSlot(minute)]);
+        }
+        // The minute under way, so far.
+        latency.add(median());
+        return new Day(MINUTE_MILLIS, series.get(Outcome.Series.HERE.ordinal()),
+                series.get(Outcome.Series.UPSTREAM.ordinal()), series.get(Outcome.Series.BLOCKED.ordinal()),
+                latency.build());
     }
 
     public Snapshot snapshot(
@@ -161,6 +248,41 @@ public final class RateMeter {
                 series[slot(second_)] = 0L;
             }
         }
+    }
+
+    private void advanceMinutes(
+            final long now) {
+        final long minute = Math.floorDiv(now, MINUTE_MILLIS);
+        if (minute <= minute_) {
+            return;
+        }
+        // The minute that just ended keeps its median; then the minutes skipped are cleared, at
+        // most a whole day of them (which may include that one again, when it's that old).
+        medianMicros_[minuteSlot(minute_)] = median();
+        sampled_ = 0;
+        seen_ = 0L;
+        final long skipped = Math.min(minute - minute_, DAY_MINUTES);
+        for (long m = minute - skipped + 1; m <= minute; m++) {
+            for (final long[] series : minutes_) {
+                series[minuteSlot(m)] = 0L;
+            }
+            medianMicros_[minuteSlot(m)] = NONE;
+        }
+        minute_ = minute;
+    }
+
+    private long median() {
+        if (sampled_ == 0) {
+            return NONE;
+        }
+        final long[] sorted = Arrays.copyOf(samples_, sampled_);
+        Arrays.sort(sorted);
+        return sorted[sampled_ / 2];
+    }
+
+    private static int minuteSlot(
+            final long minute) {
+        return (int) Math.floorMod(minute, (long) DAY_MINUTES);
     }
 
     private static int slot(

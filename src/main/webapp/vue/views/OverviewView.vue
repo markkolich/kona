@@ -3,6 +3,8 @@ import { api, links } from '../api.js';
 import { OVERVIEW_REFRESH_MILLIS, usePoll } from '../poll.js';
 import PageState from '../components/PageState.vue';
 import LiveRate from '../components/LiveRate.vue';
+import DayChart from '../components/DayChart.vue';
+import ChartAxis from '../components/ChartAxis.vue';
 import QueriesTable from '../components/QueriesTable.vue';
 
 const { data: view, error } = usePoll(api.overview, OVERVIEW_REFRESH_MILLIS);
@@ -21,6 +23,14 @@ const { data: view, error } = usePoll(api.overview, OVERVIEW_REFRESH_MILLIS);
       </div>
     </div>
     <LiveRate />
+    <div class="day">
+      <div class="total-head">
+        <strong>All queries</strong><span class="muted">last 24 hours</span>
+        <span class="totals"><span class="here-key">{{ view.day.totalHere }} here</span> · <span class="upstream-key">{{ view.day.totalUpstream }} upstream</span> · <span class="blocked-key">{{ view.day.totalBlocked }} blocked</span><template v-if="view.day.typicalLatency"> · <span class="latency-key" title="Upstream's median round trip, the dashed line">upstream {{ view.day.typicalLatency }}</span></template></span>
+      </div>
+      <DayChart :day="view.day" />
+      <ChartAxis />
+    </div>
     <h2>Latest queries <router-link class="more" :to="{ name: 'queries' }">All, live →</router-link></h2>
     <QueriesTable :queries="view.recent" />
     <div class="grid tops">
@@ -35,7 +45,7 @@ const { data: view, error } = usePoll(api.overview, OVERVIEW_REFRESH_MILLIS);
       </div>
       <div>
         <h3>Clients asking most</h3>
-        <ol class="top"><li v-for="t in view.topClients" :key="t.name"><span class="top-name">{{ t.label || t.name }}<span v-if="t.label" class="muted small top-address">{{ t.name }}</span></span><span class="muted">{{ t.count }} · {{ t.share }}</span></li></ol>
+        <ol class="top"><li v-for="t in view.topClients" :key="t.name"><span class="top-name"><router-link :to="{ name: 'client', params: { address: t.name } }">{{ t.label || t.name }}</router-link><span v-if="t.label" class="muted small top-address">{{ t.name }}</span></span><span class="muted">{{ t.count }} · {{ t.share }}</span></li></ol>
       </div>
     </div>
     <p class="note">Top lists cover {{ view.window }}, kept in memory since Kona started.</p>

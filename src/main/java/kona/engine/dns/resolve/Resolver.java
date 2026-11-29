@@ -37,6 +37,7 @@ import kona.engine.dns.Rcodes;
 import kona.engine.dns.RecordTypes;
 import kona.engine.hosts.EtcHosts;
 import kona.engine.dns.loop.NettyLoop;
+import kona.engine.metrics.ClientHistory;
 import kona.engine.metrics.Outcome;
 import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.RateMeter;
@@ -86,6 +87,7 @@ public final class Resolver {
     private final ResponseCache cache_;
     private final QueryLog log_;
     private final RateMeter rate_;
+    private final ClientHistory clients_;
 
     private final Map<ResponseCache.Key, List<Waiter>> pending_ = Maps.newHashMap();
     private final long[] outcomes_ = new long[Outcome.values().length];
@@ -233,6 +235,7 @@ public final class Resolver {
             final ResponseCache cache,
             final QueryLog log,
             final RateMeter rate,
+            final ClientHistory clients,
             final EtcHosts hosts) {
         rules_ = rules;
         hostsTtlSeconds_ = hostsTtlSeconds;
@@ -242,6 +245,7 @@ public final class Resolver {
         cache_ = cache;
         log_ = log;
         rate_ = rate;
+        clients_ = clients;
         hosts_ = hosts;
     }
 
@@ -559,12 +563,21 @@ public final class Resolver {
             final String upstream,
             final String detail) {
         outcomes_[outcome.ordinal()]++;
-        rate_.add(NettyLoop.now(), outcome);
+        final long now = NettyLoop.now();
+        final Instant at = Instant.now();
+        final long micros = TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - request.startNanos());
+        final String client = InetAddresses.toAddrString(request.client().getAddress());
+        rate_.add(now, outcome);
+        if (outcome == Outcome.FORWARDED && upstream != null) {
+            rate_.upstreamLatency(now, micros);
+        }
+        // Only clients that are answered: anyone else could fill it with forged addresses.
+        if (isAllowed(request.client().getAddress())) {
+            clients_.add(now, at, client, outcome);
+        }
         final String name = request.name() == null ? "" : Names.normalize(request.name());
-        log_.add(Instant.now(), InetAddresses.toAddrString(request.client().getAddress()),
-                request.transport().name(), name.isEmpty() && request.name() != null ? "." : name,
-                RecordTypes.name(request.type()), outcome, rcode, answers, upstream,
-                TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - request.startNanos()), detail);
+        log_.add(at, client, request.transport().name(), name.isEmpty() && request.name() != null ? "." : name,
+                RecordTypes.name(request.type()), outcome, rcode, answers, upstream, micros, detail);
     }
 
 }

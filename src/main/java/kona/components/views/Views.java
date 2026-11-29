@@ -38,6 +38,7 @@ import kona.engine.dns.Names;
 import kona.engine.dns.RecordTypes;
 import kona.engine.hosts.EtcHosts;
 import kona.engine.dns.loop.NettyLoop;
+import kona.engine.metrics.ClientHistory;
 import kona.engine.metrics.Outcome;
 import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.RateMeter;
@@ -52,6 +53,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -70,6 +72,7 @@ public final class Views {
     private static final int RECENT = 12;
     private static final int TOP = 10;
     private static final int MAX_QUERIES = 500;
+    private static final int CLIENT_RECENT = 50;
 
     private final DnsServer dns_;
 
@@ -82,6 +85,7 @@ public final class Views {
     private record OverviewData(
             Resolver.Counters counters,
             RateMeter.Snapshot rate,
+            RateMeter.Day day,
             List<QueryLog.QueryEvent> events,
             EtcHosts hosts) {
 
@@ -89,7 +93,8 @@ public final class Views {
 
     public View.Overview overview() throws Exception {
         final OverviewData data = dns_.call(() -> new OverviewData(dns_.getResolver().counters(),
-                dns_.getRate().snapshot(NettyLoop.now()), dns_.getLog().all(), dns_.getResolver().getHosts()));
+                dns_.getRate().snapshot(NettyLoop.now()),
+                dns_.getRate().day(NettyLoop.now()), dns_.getLog().all(), dns_.getResolver().getHosts()));
         final Resolver.Counters counters = data.counters();
         final long queries = counters.queries();
         // Blocks upstream made once and then served from the cache count as answered here too.
@@ -126,7 +131,7 @@ public final class Views {
             warnings.add("The hosts file " + dns_.getConfig().getHostsFile() + " " + error
                     + ": every query is forwarded.");
         }
-        return new View.Overview(tiles, recent,
+        return new View.Overview(tiles, Charts.day(data.day(), Charts.DAY_CHART), recent,
                 "the last " + Formats.count(events.size()) + " queries",
                 top(events, QueryLog.QueryEvent::name, e -> true, null),
                 top(events, QueryLog.QueryEvent::name,
@@ -269,6 +274,104 @@ public final class Views {
         final String rtt = u.smoothedMicros() < 0 ? "–" : Formats.latency(u.smoothedMicros());
         return new View.Upstream(Formats.server(u.server()), Formats.count(u.sent()), won, Formats.count(u.errors()),
                 Formats.count(u.timeouts()), Formats.count(u.rejected()), Formats.count(u.tcp()), rtt);
+    }
+
+    private record ClientsData(
+            List<ClientHistory.Snapshot> clients,
+            EtcHosts hosts) {
+
+    }
+
+    private record ClientData(
+            Optional<ClientHistory.Snapshot> client,
+            List<QueryLog.QueryEvent> events,
+            EtcHosts hosts) {
+
+    }
+
+    /**
+     * Every client that has asked anything since Kona started, the busiest in the last 24 hours
+     * first.
+     */
+    public View.Clients clients() throws Exception {
+        final ClientsData data = dns_.call(() -> new ClientsData(dns_.getClients().snapshots(NettyLoop.now()),
+                dns_.getResolver().getHosts()));
+        final Instant now = Instant.now();
+        final Comparator<ClientHistory.Snapshot> busiestFirst = Comparator
+                .comparingLong(ClientHistory.Snapshot::lastDay).reversed()
+                .thenComparing(ClientHistory.Snapshot::client);
+        final List<View.ClientRow> rows = data.clients().stream()
+                .sorted(busiestFirst)
+                .map(c -> clientRow(c, data.hosts(), now))
+                .collect(ImmutableList.toImmutableList());
+        final String note = "Every client answered since " + WHEN.format(dns_.getStartedAt())
+                + ", kept in memory (the " + Formats.count(ClientHistory.MAX_CLIENTS) + " heard from most recently).";
+        return new View.Clients(rows, note);
+    }
+
+    /**
+     * One client's page, or empty if it hasn't asked anything since Kona started.
+     */
+    public Optional<View.ClientDetail> client(
+            final String address) throws Exception {
+        final ClientData data = dns_.call(() -> new ClientData(dns_.getClients().snapshot(NettyLoop.now(), address),
+                dns_.getLog().all(), dns_.getResolver().getHosts()));
+        if (data.client().isEmpty()) {
+            return Optional.empty();
+        }
+        final ClientHistory.Snapshot client = data.client().get();
+        final List<QueryLog.QueryEvent> events = data.events().stream()
+                .filter(e -> e.client().equals(address))
+                .collect(ImmutableList.toImmutableList());
+        final long lastDay = client.lastDay();
+        final long blockedDay = sum(client.blockedQuarters());
+        final long hereDay = sum(client.hereQuarters());
+        final String sinceStart = Formats.count(client.queries()) + " since Kona started";
+        final String hereDetail = "hosts file, cache and local names";
+        final String blockedDetail = Formats.count(blockedDay) + " in 24 hours";
+        final String firstSeen = "first seen " + WHEN.format(client.firstSeen());
+        final List<View.Tile> tiles = ImmutableList.of(
+                new View.Tile("Queries, 24 hours", Formats.count(lastDay), "", sinceStart),
+                new View.Tile("Answered here", Formats.share(hereDay, lastDay), "", hereDetail),
+                new View.Tile("Blocked", Formats.share(blockedDay, lastDay), "", blockedDetail),
+                new View.Tile("Last seen", ago(client.lastSeen(), Instant.now()), "", firstSeen));
+        final List<View.Query> recent = events.subList(Math.max(0, events.size() - CLIENT_RECENT), events.size())
+                .reversed().stream()
+                .map(e -> query(e, data.hosts()))
+                .collect(ImmutableList.toImmutableList());
+        return Optional.of(new View.ClientDetail(address, clientName(address, data.hosts()), tiles,
+                clientDay(client, Charts.DAY_CHART), recent,
+                "its last " + Formats.count(events.size()) + " queries in the query log",
+                top(events, QueryLog.QueryEvent::name, e -> true, null),
+                top(events, QueryLog.QueryEvent::name,
+                        e -> e.outcome() == Outcome.BLOCKED || e.outcome() == Outcome.BLOCKED_UPSTREAM, null)));
+    }
+
+    private View.ClientRow clientRow(
+            final ClientHistory.Snapshot client,
+            final EtcHosts hosts,
+            final Instant now) {
+        final String blockedShare = Formats.share(sum(client.blockedQuarters()), client.lastDay());
+        return new View.ClientRow(client.client(), clientName(client.client(), hosts), WHEN.format(client.lastSeen()),
+                ago(client.lastSeen(), now), Formats.count(client.lastDay()), blockedShare,
+                clientDay(client, Charts.CLIENT_ROW_CHART));
+    }
+
+    private static View.Day clientDay(
+            final ClientHistory.Snapshot client,
+            final View.Chart chart) {
+        return Charts.day(client.hereQuarters(), client.upstreamQuarters(), client.blockedQuarters(), null, chart);
+    }
+
+    private static String ago(
+            final Instant then,
+            final Instant now) {
+        return Formats.duration(Duration.between(then, now)) + " ago";
+    }
+
+    private static long sum(
+            final List<Long> values) {
+        return values.stream().mapToLong(Long::longValue).sum();
     }
 
     private View.Query query(
