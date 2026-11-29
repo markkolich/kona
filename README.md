@@ -1,8 +1,51 @@
 # 🌺 Kona DNS
 
-A DNS server for a home network, in Java: it answers the names in `/etc/hosts` itself (the LAN's
-devices, and a blocklist of names pointed at `0.0.0.0`), forwards everything else to upstream servers
-(NextDNS, say), and shows every query live in a control panel.
+A pure-Java DNS server for a home network.
+
+It answers the names in `/etc/hosts` itself (the LAN's devices, and a blocklist of names pointed at `0.0.0.0`),
+forwards everything else to upstream servers (e.g., NextDNS), and shows every query live in a control panel.
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/overview-dark.png">
+    <img src="docs/overview-light.png" alt="Kona's overview: queries per second live, how they were answered, the latest queries and the names, blocked names and clients asked most" width="100%">
+  </picture>
+</p>
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/queries-dark.png">
+    <img src="docs/queries-light.png" alt="The queries page: every query as it arrives, who asked, how it was answered and how long it took" width="100%">
+  </picture>
+</p>
+
+## Features
+
+- **Your hosts file is the source of truth.** The LAN's names and a blocklist are
+  answered straight from `/etc/hosts`, reverse lookups too, and re-read within seconds of a change. A
+  name in it is answered for every record type, so a blocked name does not hit the upstream.
+- **Every query, live.** A control panel shows each query as it arrives: which device asked (named from
+  the hosts file), how it was answered (hosts file, blocked, cached, forwarded, blocked upstream), the
+  answer and how long it took, with queries per second live and the names, blocked names and clients
+  asked most. A lookup shows how any name would be answered, without asking anyone.
+- **Any upstream, all at once.** Every question goes to each upstream server (NextDNS, Cloudflare, ...)
+  at once and the first good answer wins, so one slow or failed server costs nothing; answers too big
+  for UDP are asked again over TCP. Answers are cached for their TTL, counted down as they're served.
+- **What's in the house stays in the house.** Plain names, reverse lookups of private addresses, your
+  local domains and the domains set aside for local use (`.local`, `.lan`, `home.arpa`,
+  `resolver.arpa`, ...) are not forwarded, and upstream queries carry no client subnet.
+- **DNS rebinding protection.** Upstream answers pointing a public name at a private address, IPv4 or
+  IPv6, are dropped.
+- **Hardened against spoofing and floods.** Each upstream query gets a random ID and source port and
+  its answer must match; identical questions in flight share one upstream query; only private networks
+  are answered, and UDP answers are capped at 1232 bytes, so Kona can't be used for amplification. TCP
+  connections are limited, time out when idle and are read no faster than their answers are.
+- **A drop-in for dnsmasq.** Every option the Pi's dnsmasq used has its equivalent (below), on UDP and
+  TCP port 53.
+- **Fast on Linux.** Netty's native epoll transport, receiving queries in batches with `recvmmsg` and
+  sending answers with `sendmmsg`, on one thread with no locks. One runnable JAR, Java 21.
+
+## Replacing dnsmasq
 
 It replaces dnsmasq's DNS on a Pi, option for option:
 
@@ -19,15 +62,15 @@ It replaces dnsmasq's DNS on a Pi, option for option:
 `tools/kona.conf.example` is the Pi's `/etc/dnsmasq.conf`, translated.
 
 Where Kona differs on purpose: a name in the hosts file is answered for every record type (AAAA, HTTPS
-and the rest with no records), so a blocked name never goes upstream; dnsmasq 2.80 forwarded the types
+and the rest with no records), so a blocked name does not hit the upstream; dnsmasq 2.80 forwarded the types
 it didn't have. And names in domains no public resolver has anything for are never sent upstream
 either, unless the hosts file has them: those set aside for local use (`local`, `home.arpa`, `internal`,
 `localhost`, `resolver.arpa`, ...) and the ones routers use (`lan`, `home`, `corp`, `localdomain`),
-in `kona.rules.reserved-domains`. Asking NextDNS about `nas.lan` only tells it what's in the house.
+in `kona.rules.reserved-domains`.
 
 ## The control panel
 
-`http://localhost:8080/kona/` (port 8084 on the Pi):
+In dev, access the admin control view at http://localhost:8080/kona/.
 
 - **Overview**: queries in the last minute, how many were answered here (hosts file, cache, local names)
   and blocked, upstream latency, a live chart of queries per second, the latest queries, and the names,
@@ -50,13 +93,7 @@ dig -p 1053 @127.0.0.1 example.com
 ```
 
 In IntelliJ, run `kona-dev (localhost:8080)`. Development listens for DNS on `127.0.0.1:1053`, so it
-needs no root.
-
-## On the Pi
-
-Kona follows the `/opt/<app>` layout of the other services there; `tools/kona.service` is the systemd unit,
-with the steps to switch from dnsmasq (and back). Port 53 needs root or `CAP_NET_BIND_SERVICE`, and the
-Pi's own `/etc/resolv.conf` should keep pointing at 127.0.0.1.
+does not need root.
 
 ## License
 

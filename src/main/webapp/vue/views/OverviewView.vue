@@ -35,7 +35,7 @@ const { data: view, error } = usePoll(api.overview, OVERVIEW_REFRESH_MILLIS);
       </div>
       <div>
         <h3>Clients asking most</h3>
-        <ol class="top"><li v-for="t in view.topClients" :key="t.name"><span class="top-name">{{ t.label || t.name }}<span v-if="t.label" class="muted small"> {{ t.name }}</span></span><span class="muted">{{ t.count }} · {{ t.share }}</span></li></ol>
+        <ol class="top"><li v-for="t in view.topClients" :key="t.name"><span class="top-name">{{ t.label || t.name }}<span v-if="t.label" class="muted small top-address">{{ t.name }}</span></span><span class="muted">{{ t.count }} · {{ t.share }}</span></li></ol>
       </div>
     </div>
     <p class="note">Top lists cover {{ view.window }}, kept in memory since Kona started.</p>

@@ -100,6 +100,7 @@ footer p { margin: 0 0 4px; }
 .top li { padding: 3px 0; border-bottom: 1px solid var(--line); }
 .top li { display: list-item; }
 .top-name { word-break: break-all; margin-right: 8px; }
+.top-address { margin-left: 6px; }
 .top li > .muted { float: right; white-space: nowrap; }
 
 /* The live tail's and the lookup's controls. */
