@@ -1,5 +1,6 @@
-# Kona config for the Pi, installed as /opt/kona/kona.conf (owner root, mode 0600, as the
-# other apps' configs there). Each setting is the dnsmasq option in /etc/dnsmasq.conf it replaces.
+# Kona config for the Pi, installed as /opt/kona/kona.conf (owner root, group kona, mode 0640:
+# Kona, running as kona, reads it but can't change it). Each setting is the dnsmasq option in
+# /etc/dnsmasq.conf it replaces.
 include "application"
 
 kona {

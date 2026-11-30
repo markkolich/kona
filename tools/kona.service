@@ -1,13 +1,18 @@
-# systemd unit for Kona on the Pi, following the /opt/<app> layout and root convention
-# of beacon, espresso, onyx and unifi-rebooter there.
+# systemd unit for Kona on the Pi, following the /opt/<app> layout of beacon, espresso, onyx and
+# unifi-rebooter there, but as its own unprivileged user, kona, not root:
 #
+#   sudo adduser --system --group --no-create-home --home /nonexistent kona
 #   scp dist/kona-0.1-runnable.jar foobar:/opt/kona/      # once: ln -s it as latest.jar
-#   /opt/kona/kona.conf                                   # from tools/kona.conf.example, mode 0600
+#   /opt/kona/kona.conf                                   # from tools/kona.conf.example,
+#                                                         # root:kona, mode 0640
 #   /etc/systemd/system/kona.service                      # this file
 #
 # Kona replaces dnsmasq on UDP and TCP port 53, so the two can't both run (Conflicts= below). To
-# switch over, and back with the same steps swapped:
-#   sudo systemctl disable --now dnsmasq && sudo systemctl daemon-reload && sudo systemctl enable --now kona
+# switch over (masking dnsmasq, so nothing can start it again, at boot or otherwise):
+#   sudo systemctl disable --now dnsmasq && sudo systemctl mask dnsmasq && sudo systemctl daemon-reload \
+#       && sudo systemctl enable --now kona
+# and back:
+#   sudo systemctl disable --now kona && sudo systemctl unmask dnsmasq && sudo systemctl enable --now dnsmasq
 # Kona registers 127.0.0.1 with resolvconf for the Pi's own /etc/resolv.conf, as dnsmasq did
 # (ExecStartPost below).
 #
@@ -20,18 +25,32 @@ Before=nss-lookup.target
 Conflicts=dnsmasq.service
 
 [Service]
+User=kona
+Group=kona
+# Port 53 is privileged: Kona gets that one capability, nothing else of root's.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+# Everything is read-only to Kona but /run/kona (RuntimeDirectory) and its own /tmp, where Netty
+# unpacks its native epoll library.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
 # Java 21, installed under /opt/kona/java the way Espresso and Onyx bundle their own (the system
 # /usr/bin/java is 11). Port 8084 on the Pi for the pages and the API: Onyx, unifi-rebooter,
 # beacon and Espresso have 8080-8083. In development Kona runs on the default, 8080. The admin
 # API stays on localhost.
 ExecStart=/opt/kona/java/latest/bin/java -Xms32m -Xmx160m -Dconfig.file=/opt/kona/kona.conf -jar /opt/kona/latest.jar --port 8084
 # As dnsmasq's unit did: point the Pi's own /etc/resolv.conf at Kona while it runs (resolvconf
-# merges this with eth0's DHCP entry), and take it out again when it stops.
-ExecStartPost=/bin/sh -c 'echo "nameserver 127.0.0.1" | /sbin/resolvconf -a lo.kona'
-ExecStopPost=/sbin/resolvconf -d lo.kona
-# /run/kona (a RAM disk) for what Kona keeps across restarts (kona.state.dir): systemd makes it, mode
-# 0700, and keeps it when Kona stops, so a restart or a deploy picks up where it left off; a reboot
-# clears it.
+# merges this with eth0's DHCP entry), and take it out again when it stops. "+" runs these two as
+# root; Kona itself never is.
+ExecStartPost=+/bin/sh -c 'echo "nameserver 127.0.0.1" | /sbin/resolvconf -a lo.kona'
+ExecStopPost=+/sbin/resolvconf -d lo.kona
+# /run/kona (a RAM disk) for what Kona keeps across restarts (kona.state.dir): systemd makes it,
+# owned by kona with mode 0700, and keeps it when Kona stops, so a restart or a deploy picks up
+# where it left off; a reboot clears it. (A /run/kona left by Kona running as root needs a
+# chown -R kona:kona while Kona is stopped, or its saved state can't be read.)
 RuntimeDirectory=kona
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
