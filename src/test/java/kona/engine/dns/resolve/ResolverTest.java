@@ -48,6 +48,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,6 +62,10 @@ public final class ResolverTest {
             true, true, ImmutableList.of("rebind-ok.foobar"));
     private static final InetSocketAddress LAN_CLIENT = new InetSocketAddress("192.168.1.50", 5353);
     private static final InetSocketAddress UPSTREAM = new InetSocketAddress("192.0.2.53", 53);
+    /**
+     * A forwarder Kona believes about who its queries are for, as Espresso on the Pi.
+     */
+    private static final InetSocketAddress FORWARDER = new InetSocketAddress("192.168.1.10", 40_000);
 
     private final List<Asked> asked_ = Lists.newArrayList();
     private QueryLog log_;
@@ -98,6 +103,7 @@ public final class ResolverTest {
         log_ = new QueryLog(100);
         clients_ = new ClientHistory();
         resolver_ = new Resolver(RULES, 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
+                ImmutableList.of(Cidr.parse("192.168.1.10/32")),
                 (name, type, dnsClass, rd, z, edns, callback) -> asked_.add(new Asked(name, type, callback)),
                 new ResponseCache(100, 0L, 86_400L, false), log_, new RateMeter(0L), clients_,
                 EtcHosts.parse("test", "192.168.1.10 foobar.home.foobar foobar\n0.0.0.0 ads.example.com\n"));
@@ -248,6 +254,46 @@ public final class ResolverTest {
                 "foobar.home.foobar", TestDns.A, 1, true, 0, null, System.nanoTime()));
         assertEquals(1, clients_.size(), "not the client outside the allowed networks");
         assertEquals(1L, clients_.snapshot(0L, "192.168.1.50").orElseThrow().here());
+    }
+
+    /**
+     * Espresso sends every VPN device's DNS from the Pi's own address, naming the device in an EDNS
+     * Client Subnet option: from a forwarder in client-subnet-from, the query counts as that
+     * device's, in the query log and the clients' history.
+     */
+    @Test
+    public void countsATrustedForwardersQueriesAsTheClientItNames() {
+        final Captured reply = resolve(fromSubnet(FORWARDER, "192.168.2.2"));
+        assertNotNull(reply.answer_, "answered, back to the forwarder");
+        assertEquals("192.168.2.2", lastEvent().client());
+        assertEquals(1L, clients_.snapshot(0L, "192.168.2.2").orElseThrow().here());
+        assertTrue(clients_.snapshot(0L, "192.168.1.10").isEmpty(), "not the forwarder itself");
+    }
+
+    @Test
+    public void ignoresAClientSubnetFromAnyoneElse() {
+        resolve(fromSubnet(LAN_CLIENT, "192.168.2.2"));
+        assertEquals("192.168.1.50", lastEvent().client(), "a LAN device can't pass for another");
+        assertTrue(clients_.snapshot(0L, "192.168.2.2").isEmpty());
+    }
+
+    @Test
+    public void clientSubnetDoesntGetAnOutsiderAnswered() {
+        final Captured reply = resolve(fromSubnet(new InetSocketAddress("203.0.113.9", 5353), "192.168.1.50"));
+        assertNull(reply.answer_, "the allow list is checked against where the query came from");
+        assertNull(reply.relayed_);
+        assertEquals("203.0.113.9", lastEvent().client());
+    }
+
+    private static Request fromSubnet(
+            final InetSocketAddress source,
+            final String clientSubnet) {
+        return new Request(source, Request.Transport.UDP, 1, 0, 1, "foobar.home.foobar", TestDns.A, 1, true, 0,
+                new Request.Edns(512, false, InetAddresses.forString(clientSubnet)), System.nanoTime());
+    }
+
+    private QueryLog.QueryEvent lastEvent() {
+        return log_.all().get(log_.all().size() - 1);
     }
 
     @Test

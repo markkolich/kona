@@ -154,7 +154,8 @@ public final class DnsServer implements CuracaoComponent {
             clients_ = new ClientHistory();
             stateDir_ = config.getStateDir();
             resolver_ = new Resolver(config.getRules(), config.getHostsTtl().toSeconds(),
-                    config.getUpstreamMaxPending(), config.getAllow(), forwarder_, cache_, log_, rate_, clients_,
+                    config.getUpstreamMaxPending(), config.getAllow(), config.getClientSubnetFrom(), forwarder_, cache_,
+                    log_, rate_, clients_,
                     hostsFile_.hosts());
             // What was kept from before a restart, before anyone is answered.
             restore();

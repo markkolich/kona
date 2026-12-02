@@ -59,6 +59,7 @@ public final class KonaDnsConfig implements DnsConfig {
 
     private final InetSocketAddress bind_;
     private final List<Cidr> allow_;
+    private final List<Cidr> clientSubnetFrom_;
     private final boolean nativeTransport_;
     private final Duration tcpIdleTimeout_;
     private final int tcpMaxConnections_;
@@ -87,6 +88,7 @@ public final class KonaDnsConfig implements DnsConfig {
             final Config config) {
         bind_ = socketAddress("dns.bind", config.getString("dns.bind"), -1);
         allow_ = cidrs("dns.allow", config.getStringList("dns.allow"));
+        clientSubnetFrom_ = cidrs("dns.client-subnet-from", config.getStringList("dns.client-subnet-from"));
         nativeTransport_ = transport(config.getString("dns.transport"));
         tcpIdleTimeout_ = positive("dns.tcp.idle-timeout", config.getDuration("dns.tcp.idle-timeout"));
         tcpMaxConnections_ = atLeastOne("dns.tcp.max-connections", config.getInt("dns.tcp.max-connections"));
@@ -249,6 +251,11 @@ public final class KonaDnsConfig implements DnsConfig {
     @Override
     public List<Cidr> getAllow() {
         return allow_;
+    }
+
+    @Override
+    public List<Cidr> getClientSubnetFrom() {
+        return clientSubnetFrom_;
     }
 
     @Override

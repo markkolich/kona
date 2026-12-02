@@ -9,6 +9,9 @@ kona {
     # interface=eth0 (plus loopback, which dnsmasq always answers): every interface, as the Pi
     # has only eth0. The allow list (application.conf) keeps the answers to private networks.
     bind = "0.0.0.0:53"
+    # Espresso, on this Pi, sends every VPN device's DNS from the Pi's address and names the device
+    # (espresso.network.dns-client-subnet): show each one's queries as its own VPN address's.
+    client-subnet-from = ["192.168.1.10/32"]
   }
 
   hosts {

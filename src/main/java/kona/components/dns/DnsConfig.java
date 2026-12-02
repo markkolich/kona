@@ -51,6 +51,12 @@ public interface DnsConfig {
     List<Cidr> getAllow();
 
     /**
+     * The forwarders whose queries are counted as from the address in their EDNS Client Subnet
+     * option, e.g. Espresso for its VPN devices.
+     */
+    List<Cidr> getClientSubnetFrom();
+
+    /**
      * Whether sockets may use Netty's native epoll transport where it's available (64-bit Linux).
      */
     boolean isNativeTransport();

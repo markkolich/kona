@@ -83,6 +83,7 @@ public final class Resolver {
     private final long hostsTtlSeconds_;
     private final int maxPending_;
     private final List<Cidr> allowed_;
+    private final List<Cidr> clientSubnetFrom_;
     private final Upstream upstream_;
     private final ResponseCache cache_;
     private final QueryLog log_;
@@ -225,12 +226,16 @@ public final class Resolver {
      * @param hostsTtlSeconds the TTL of answers from the hosts file (dnsmasq's local-ttl)
      * @param maxPending the most distinct questions waiting on upstream at once
      * @param allowed the networks queries are answered for
+     * @param clientSubnetFrom the forwarders whose queries are counted as from the address in their
+     *     Client Subnet option (RFC 7871), e.g. Espresso, which sends every VPN device's DNS from
+     *     the Pi's own address
      */
     public Resolver(
             final Rules rules,
             final long hostsTtlSeconds,
             final int maxPending,
             final List<Cidr> allowed,
+            final List<Cidr> clientSubnetFrom,
             final Upstream upstream,
             final ResponseCache cache,
             final QueryLog log,
@@ -241,6 +246,7 @@ public final class Resolver {
         hostsTtlSeconds_ = hostsTtlSeconds;
         maxPending_ = maxPending;
         allowed_ = ImmutableList.copyOf(allowed);
+        clientSubnetFrom_ = ImmutableList.copyOf(clientSubnetFrom);
         upstream_ = upstream;
         cache_ = cache;
         log_ = log;
@@ -264,6 +270,23 @@ public final class Resolver {
     public boolean isAllowed(
             final InetAddress address) {
         return allowed_.stream().anyMatch(cidr -> cidr.contains(address));
+    }
+
+    /**
+     * Who a query is from, for the query log and the clients' history: the address in its Client
+     * Subnet option when it comes from a forwarder Kona trusts with one, else where it came from.
+     * Only these records change: answers go to where the query came from, and the allow list is
+     * checked against that too.
+     */
+    public InetAddress clientOf(
+            final Request request) {
+        final InetAddress source = request.client().getAddress();
+        final Request.Edns edns = request.edns();
+        if (edns != null && edns.clientSubnet() != null
+                && clientSubnetFrom_.stream().anyMatch(cidr -> cidr.contains(source))) {
+            return edns.clientSubnet();
+        }
+        return source;
     }
 
     /**
@@ -566,7 +589,7 @@ public final class Resolver {
         final long now = NettyLoop.now();
         final Instant at = Instant.now();
         final long micros = TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - request.startNanos());
-        final String client = InetAddresses.toAddrString(request.client().getAddress());
+        final String client = InetAddresses.toAddrString(clientOf(request));
         rate_.add(now, outcome);
         if (outcome == Outcome.FORWARDED && upstream != null) {
             rate_.upstreamLatency(now, micros);

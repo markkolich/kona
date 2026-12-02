@@ -26,16 +26,19 @@
 
 package kona.engine.dns.server;
 
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.dns.DefaultDnsPtrRecord;
 import io.netty.handler.codec.dns.DefaultDnsQuestion;
 import io.netty.handler.codec.dns.DefaultDnsRawRecord;
 import io.netty.handler.codec.dns.DnsQuery;
+import io.netty.handler.codec.dns.DnsRawRecord;
 import io.netty.handler.codec.dns.DnsQuestion;
 import io.netty.handler.codec.dns.DnsRecord;
 import io.netty.handler.codec.dns.DnsRecordType;
 import io.netty.handler.codec.dns.DnsResponse;
 import io.netty.handler.codec.dns.DnsSection;
+import kona.engine.dns.ClientSubnet;
 import kona.engine.dns.Message;
 import kona.engine.dns.Names;
 import kona.engine.dns.resolve.Answer;
@@ -65,7 +68,10 @@ import java.net.InetSocketAddress;
         for (int i = 0; i < query.count(DnsSection.ADDITIONAL); i++) {
             final DnsRecord record = query.recordAt(DnsSection.ADDITIONAL, i);
             if (record.type() == DnsRecordType.OPT) {
-                edns = new Request.Edns(record.dnsClass(), (record.timeToLive() & DO_BIT) != 0);
+                // Netty keeps an OPT record's data (its options) as a raw record's content.
+                edns = new Request.Edns(record.dnsClass(), (record.timeToLive() & DO_BIT) != 0,
+                        record instanceof DnsRawRecord raw ? ClientSubnet.address(ByteBufUtil.getBytes(raw.content()))
+                                : null);
             }
         }
         return new Request(client, transport, query.id(), query.opCode().byteValue() & 0xF, questions,

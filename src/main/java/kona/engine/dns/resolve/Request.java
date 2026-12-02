@@ -28,6 +28,7 @@ package kona.engine.dns.resolve;
 
 import kona.engine.dns.Message;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 
 /**
@@ -75,10 +76,14 @@ public record Request(
      *
      * @param udpPayloadSize the largest UDP answer the client accepts
      * @param dnssecOk the DO bit: the client wants DNSSEC records
+     * @param clientSubnet the whole address in its Client Subnet option (RFC 7871), which a
+     *     forwarder adds to say whose query it is, or null; believed only from a forwarder in
+     *     {@code kona.dns.client-subnet-from}
      */
     public record Edns(
             int udpPayloadSize,
-            boolean dnssecOk) {
+            boolean dnssecOk,
+            InetAddress clientSubnet) {
 
     }
 

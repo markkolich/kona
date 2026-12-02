@@ -28,7 +28,9 @@ forwards everything else to upstream servers (e.g., NextDNS), and shows every qu
   the hosts file), how it was answered (hosts file, blocked, cached, forwarded, blocked upstream), the
   answer and how long it took, with queries per second live, the last 24 hours with upstream's latency
   through the day, and the names, blocked names and clients asked most. Each device has a page of its
-  own, with its last 24 hours. A lookup shows how any name would be answered, without asking anyone.
+  own, with its last 24 hours. Devices behind a forwarder that names them, as Espresso does for its VPN
+  devices (EDNS Client Subnet), show up as themselves rather than as the forwarder. A lookup shows how
+  any name would be answered, without asking anyone.
 - **Any upstream, all at once.** Every question goes to each upstream server (NextDNS, Cloudflare, ...)
   at once and the first good answer wins, so one slow or failed server costs nothing; answers too big
   for UDP are asked again over TCP. Answers are cached for their TTL, counted down as they're served.

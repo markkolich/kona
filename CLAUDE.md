@@ -140,6 +140,12 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
 - curacao-jetty12-server requires a base resource: `src/main/webapp` from the source tree, or `webapp/` on
   the classpath in the fat JAR. Don't delete `src/main/webapp`. Never inline `<script>` in `index.ftl`.
 - FreeMarker records need compatibility 2.3.35 and `Multi-Release: true` in the fat JAR (set).
+- `kona.dns.client-subnet-from`: queries from a listed forwarder (Espresso on the Pi, which sends every VPN
+  device's DNS from the Pi's address) are logged, and counted in `ClientHistory`, as from the whole
+  address in their EDNS Client Subnet option (`engine/dns/ClientSubnet`, read in `Messages.request` into
+  `Request.Edns`; `Resolver.clientOf`). Only those records change: answers go to the forwarder, the allow
+  list is checked against it, and the option never goes upstream (Kona's upstream OPT is its own).
+  `ClientSubnetEndToEndTest`.
 - Log query names (peer-supplied) through `util/Logs.safe`, never raw. Kona logs no individual queries;
   the query log and pages show them.
 
