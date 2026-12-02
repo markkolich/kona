@@ -40,7 +40,8 @@ import java.util.stream.Stream;
  *
  * @param domainNeeded never send a plain name ("printer", without dots) upstream: dnsmasq's
  *     domain-needed
- * @param bogusPriv never send a reverse lookup of a private address upstream: dnsmasq's bogus-priv
+ * @param bogusPriv never send a reverse lookup of a private address upstream, nor any other name
+ *     in a private range's reverse tree (RFC 6303): dnsmasq's bogus-priv, and more
  * @param localDomains domains answered only from the hosts file, e.g. "kolich.local": dnsmasq's
  *     local=/kolich.local/
  * @param reservedDomains more domains answered only from the hosts file: the ones set aside for
@@ -79,6 +80,17 @@ public record Rules(
     public static boolean isPrivate(
             final InetAddress address) {
         return PRIVATE.stream().anyMatch(cidr -> cidr.contains(address));
+    }
+
+    /**
+     * Whether a reverse-tree name about {@code network} stays here: all of the network is in a
+     * private range. That covers a private network's own name, such as 168.192.in-addr.arpa, and
+     * every name under it - RFC 6303's locally served zones - but not 192.in-addr.arpa, which
+     * has public addresses in it too.
+     */
+    public static boolean isPrivate(
+            final Cidr network) {
+        return PRIVATE.stream().anyMatch(cidr -> cidr.contains(network));
     }
 
     /**

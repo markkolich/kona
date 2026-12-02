@@ -83,6 +83,24 @@ public final class Cidr {
         return new Cidr(mask(address, prefixLength), prefixLength);
     }
 
+    /**
+     * The network of the first {@code prefixLength} bits of {@code address}, an IPv4 address's 4
+     * bytes or an IPv6 address's 16.
+     *
+     * @throws IllegalArgumentException if it isn't a network
+     */
+    public static Cidr of(
+            final byte[] address,
+            final int prefixLength) {
+        if (address.length != IPV4_LENGTH && address.length != IPV6_LENGTH) {
+            throw new IllegalArgumentException("Not an IP address: " + address.length + " bytes");
+        }
+        if (prefixLength < 0 || prefixLength > address.length * BITS_PER_BYTE) {
+            throw new IllegalArgumentException("Prefix length out of range: " + prefixLength);
+        }
+        return new Cidr(mask(address, prefixLength), prefixLength);
+    }
+
     public boolean contains(
             final InetAddress address) {
         final byte[] bytes = unmapped(address.getAddress());
@@ -90,6 +108,15 @@ public final class Cidr {
             return false;
         }
         return Arrays.equals(mask(bytes, prefixLength_), network_);
+    }
+
+    /**
+     * Whether all of {@code network} is within this one.
+     */
+    public boolean contains(
+            final Cidr network) {
+        return network.network_.length == network_.length && network.prefixLength_ >= prefixLength_
+                && Arrays.equals(mask(network.network_, prefixLength_), network_);
     }
 
     /**

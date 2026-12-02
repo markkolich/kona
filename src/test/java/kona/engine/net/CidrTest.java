@@ -68,6 +68,26 @@ public final class CidrTest {
         assertThrows(IllegalArgumentException.class, () -> Cidr.parse("example.com/8"));
         assertThrows(IllegalArgumentException.class, () -> Cidr.parse("10.0.0.0/33"));
         assertThrows(IllegalArgumentException.class, () -> Cidr.parse("10.0.0.0/x"));
+        assertThrows(IllegalArgumentException.class, () -> Cidr.of(new byte[5], 8));
+        assertThrows(IllegalArgumentException.class, () -> Cidr.of(new byte[4], 33));
+    }
+
+    @Test
+    public void makesANetworkFromBytes() {
+        assertEquals(Cidr.parse("192.168.0.0/16"), Cidr.of(new byte[] {(byte) 192, (byte) 168, 1, 10}, 16), "masked");
+        assertEquals(Cidr.parse("fd00::/8"), Cidr.of(InetAddresses.forString("fd00::12").getAddress(), 8));
+    }
+
+    @Test
+    public void containsTheNetworksWhollyWithinIt() {
+        final Cidr lan = Cidr.parse("192.168.0.0/16");
+        assertTrue(lan.contains(Cidr.parse("192.168.1.0/24")));
+        assertTrue(lan.contains(Cidr.parse("192.168.1.10/32")));
+        assertTrue(lan.contains(lan), "itself");
+        assertFalse(lan.contains(Cidr.parse("192.0.0.0/8")), "only partly within");
+        assertFalse(lan.contains(Cidr.parse("10.1.0.0/16")));
+        assertFalse(Cidr.parse("fc00::/7").contains(lan), "the other family");
+        assertTrue(Cidr.parse("fc00::/7").contains(Cidr.parse("fd00::/12")));
     }
 
 }

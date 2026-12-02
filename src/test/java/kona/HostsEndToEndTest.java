@@ -173,6 +173,12 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
                 "printer",
                 // bogus-priv
                 "99.1.168.192.in-addr.arpa", "5.0.0.10.in-addr.arpa", "1.0.16.172.in-addr.arpa",
+                // ... and names under a private network's reverse name, as DNS-SD asks for each
+                // interface's network (RFC 6763 section 11), a VPN's /32 included
+                "lb._dns-sd._udp.0.1.168.192.in-addr.arpa", "b._dns-sd._udp.208.195.1.10.in-addr.arpa",
+                "lb._dns-sd._udp.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.d.f.ip6.arpa",
+                // ... and a private network's own name, with no hosts-file address in it
+                "16.172.in-addr.arpa",
                 // reserved-domains, by default: set aside for local use, or what routers use
                 "printer.local", "nas.lan", "foobar.home.arpa", "foobar.internal", "foobar.localhost",
                 "_dns.resolver.arpa", "foobar.localdomain", "foobar.home", "foobar.corp", "foobar.test")) {
@@ -192,9 +198,42 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
         } finally {
             localhost.release();
         }
-        // A public address's reverse lookup does go upstream.
-        udp(TestDns.query(12, "8.8.8.8.in-addr.arpa", TestDns.PTR)).release();
-        assertEquals(1L, upstream_.count("8.8.8.8.in-addr.arpa"));
+        // A public address's reverse lookup does go upstream, and so do names under a public
+        // network's, and a network with public addresses in it.
+        for (final String name : ImmutableList.of("8.8.8.8.in-addr.arpa", "lb._dns-sd._udp.0.0.51.198.in-addr.arpa",
+                "192.in-addr.arpa")) {
+            udp(TestDns.query(12, name, TestDns.PTR)).release();
+            assertEquals(1L, upstream_.count(name), name);
+        }
+    }
+
+    /**
+     * A private network the hosts file has addresses in exists in the reverse tree, so its name
+     * gets "no records" rather than "not found", which a client that caches "not found" for the
+     * names under it (RFC 8020) would take to mean those addresses have no names either.
+     */
+    @Test
+    public void answersAPrivateNetworkWithHostsFileAddressesWithNoRecords() throws Exception {
+        for (final String name : ImmutableList.of("1.168.192.in-addr.arpa", "168.192.in-addr.arpa")) {
+            final DnsResponse response = udp(TestDns.query(14, name, TestDns.PTR));
+            try {
+                assertEquals(TestDns.NOERROR, response.code().intValue(), name);
+                assertEquals(ImmutableList.of(), TestDns.answers(response), name);
+            } finally {
+                response.release();
+            }
+            assertEquals("local", lastQuery().path("outcome").asText(), name);
+        }
+        // A hosts-file address's own name has a PTR record and nothing else.
+        final DnsResponse a = udp(TestDns.query(15, "10.1.168.192.in-addr.arpa", TestDns.A));
+        try {
+            assertEquals(TestDns.NOERROR, a.code().intValue());
+            assertEquals(ImmutableList.of(), TestDns.answers(a));
+        } finally {
+            a.release();
+        }
+        assertEquals("hosts", lastQuery().path("outcome").asText());
+        assertEquals(0L, upstream_.queries().size());
     }
 
     @Test

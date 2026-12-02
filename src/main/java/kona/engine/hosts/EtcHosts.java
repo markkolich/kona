@@ -33,6 +33,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.google.common.net.InetAddresses;
+import kona.engine.net.Cidr;
 
 import java.io.IOException;
 import java.net.Inet4Address;
@@ -208,6 +209,14 @@ public final class EtcHosts {
     public Optional<String> nameOf(
             final InetAddress address) {
         return Optional.ofNullable(reverse_.get(address));
+    }
+
+    /**
+     * Whether the file has a name for any address in {@code network}.
+     */
+    public boolean hasAddressIn(
+            final Cidr network) {
+        return reverse_.keySet().stream().anyMatch(network::contains);
     }
 
     public Stats stats() {

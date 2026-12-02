@@ -27,6 +27,7 @@
 package kona.engine.dns;
 
 import com.google.common.net.InetAddresses;
+import kona.engine.net.Cidr;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -69,6 +70,32 @@ public final class NamesTest {
         assertEquals("10.1.168.192.in-addr.arpa", Names.reverseName(InetAddresses.forString("192.168.1.10")));
         assertEquals(Optional.of(InetAddresses.forString("2001:db8::1")),
                 Names.reverseAddress(Names.reverseName(InetAddresses.forString("2001:db8::1"))));
+    }
+
+    @Test
+    public void readsTheNetworkAReverseNameIsAbout() {
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.1.0/24"), false)),
+                Names.reverseNetwork("1.168.192.in-addr.arpa"));
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.1.10/32"), false)),
+                Names.reverseNetwork("10.1.168.192.in-addr.arpa"), "an address");
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("10.0.0.0/8"), false)),
+                Names.reverseNetwork("10.in-addr.arpa"));
+        // DNS-SD's browse-domain questions: labels in front, then the interface's network.
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.1.0/32"), true)),
+                Names.reverseNetwork("lb._dns-sd._udp.0.1.168.192.in-addr.arpa"));
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("10.1.195.208/32"), true)),
+                Names.reverseNetwork("lb._dns-sd._udp.208.195.1.10.in-addr.arpa"));
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("4.3.2.1/32"), true)),
+                Names.reverseNetwork("9.1.2.3.4.in-addr.arpa"), "at most four octets");
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("168.0.0.0/8"), true)),
+                Names.reverseNetwork("300.168.in-addr.arpa"), "up to the first label that isn't an octet");
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("fd00::/8"), false)),
+                Names.reverseNetwork("d.f.ip6.arpa"));
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("fd00::/12"), true)),
+                Names.reverseNetwork("b._dns-sd._udp.0.d.F.ip6.arpa"));
+        assertEquals(Optional.empty(), Names.reverseNetwork("_dns-sd._udp.in-addr.arpa"), "no address labels");
+        assertEquals(Optional.empty(), Names.reverseNetwork("in-addr.arpa"));
+        assertEquals(Optional.empty(), Names.reverseNetwork("www.example.com"));
     }
 
 }

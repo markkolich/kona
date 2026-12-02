@@ -307,6 +307,27 @@ public final class ResolverTest {
         assertTrue(asked_.isEmpty());
     }
 
+    /**
+     * bogus-priv keeps the whole of a private range's reverse tree here, as RFC 6303 has it: not
+     * only an address's own name, but DNS-SD's questions under a network's.
+     */
+    @Test
+    public void keepsPrivateReverseNamesHere() {
+        final Resolver.Local dnsSd =
+                resolver_.local("lb._dns-sd._udp.208.195.1.10.in-addr.arpa", TestDns.PTR).orElseThrow();
+        assertEquals(Outcome.LOCAL, dnsSd.outcome());
+        assertEquals(TestDns.NXDOMAIN, dnsSd.answer().rcode());
+        assertEquals(TestDns.NXDOMAIN,
+                resolver_.local("5.0.0.10.in-addr.arpa", TestDns.PTR).orElseThrow().answer().rcode());
+        // The LAN's network has the hosts file's addresses in it: it exists, with no records.
+        final Resolver.Local lan = resolver_.local("1.168.192.in-addr.arpa", TestDns.PTR).orElseThrow();
+        assertEquals(TestDns.NOERROR, lan.answer().rcode());
+        assertTrue(lan.answer().records().isEmpty());
+        // Public networks' names go upstream.
+        assertTrue(resolver_.local("lb._dns-sd._udp.0.0.51.198.in-addr.arpa", TestDns.PTR).isEmpty());
+        assertTrue(resolver_.local("192.in-addr.arpa", TestDns.PTR).isEmpty());
+    }
+
     @Test
     public void previewsWithoutCounting() {
         assertEquals(Outcome.HOSTS, resolver_.preview("foobar", TestDns.A).outcome());

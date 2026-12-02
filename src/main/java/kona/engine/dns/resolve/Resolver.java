@@ -409,17 +409,27 @@ public final class Resolver {
         if (entry.isPresent()) {
             return Optional.of(fromHosts(entry.get(), type));
         }
-        final Optional<InetAddress> reverse = Names.reverseAddress(name);
-        if (reverse.isPresent() && (type == RecordTypes.PTR || type == RecordTypes.ANY)) {
-            final Optional<String> host = hosts_.nameOf(reverse.get());
-            if (host.isPresent()) {
+        final Optional<String> host = Names.reverseAddress(name).flatMap(hosts_::nameOf);
+        if (host.isPresent()) {
+            if (type == RecordTypes.PTR || type == RecordTypes.ANY) {
                 return Optional.of(new Local(Outcome.HOSTS, new Answer(Rcodes.NOERROR, true,
                         ImmutableList.of(new Answer.Record(RecordTypes.PTR, hostsTtlSeconds_, null, host.get()))),
                         null));
             }
-            if (rules_.bogusPriv() && Rules.isPrivate(reverse.get())) {
-                return Optional.of(notFound("a private address, not in the hosts file"));
+            return Optional.of(new Local(Outcome.HOSTS, new Answer(Rcodes.NOERROR, true, ImmutableList.of()),
+                    "no " + RecordTypes.name(type) + " record in the hosts file"));
+        }
+        final Optional<Names.ReverseNetwork> network = Names.reverseNetwork(name);
+        if (rules_.bogusPriv() && network.isPresent() && Rules.isPrivate(network.get().network())) {
+            // A network the hosts file has addresses in exists, with nothing of its own: "not
+            // found" would tell a client that caches it (RFC 8020) that its addresses don't exist.
+            if (!network.get().below() && hosts_.hasAddressIn(network.get().network())) {
+                return Optional.of(new Local(Outcome.LOCAL, new Answer(Rcodes.NOERROR, true, ImmutableList.of()),
+                        "a private network with addresses in the hosts file"));
             }
+            return Optional.of(notFound(Names.reverseAddress(name).isPresent()
+                    ? "a private address, not in the hosts file"
+                    : "under a private network's reverse name, never sent upstream"));
         }
         final String domain = rules_.localDomainOf(name);
         if (domain != null) {

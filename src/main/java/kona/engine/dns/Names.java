@@ -28,6 +28,7 @@ package kona.engine.dns;
 
 import com.google.common.base.Splitter;
 import com.google.common.net.InetAddresses;
+import kona.engine.net.Cidr;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -56,6 +57,19 @@ public final class Names {
     private static final char LAST_PRINTABLE = 0x7E;
 
     private static final Splitter DOTS = Splitter.on('.');
+
+    /**
+     * The network a name in the reverse tree is about.
+     *
+     * @param network the network its address labels spell out
+     * @param below whether the name has other labels in front of those, so it's a name under the
+     *     network's own rather than the network's
+     */
+    public record ReverseNetwork(
+            Cidr network,
+            boolean below) {
+
+    }
 
     private Names() {
     }
@@ -132,6 +146,25 @@ public final class Names {
     }
 
     /**
+     * The network a name in the reverse tree is about, read from the address labels nearest
+     * {@code in-addr.arpa} or {@code ip6.arpa}: {@code 1.168.192.in-addr.arpa} is 192.168.1.0/24,
+     * and {@code 10.1.168.192.in-addr.arpa} 192.168.1.10/32. Labels in front of those don't change
+     * the network, so DNS-SD's {@code lb._dns-sd._udp.0.1.168.192.in-addr.arpa} is 192.168.1.0/32,
+     * with {@link ReverseNetwork#below()} set. Empty for a name outside the reverse tree, or with
+     * no address labels at all.
+     */
+    public static Optional<ReverseNetwork> reverseNetwork(
+            final String name) {
+        if (name.endsWith(IPV4_REVERSE)) {
+            return readReverseNetwork(name.substring(0, name.length() - IPV4_REVERSE.length()), false);
+        }
+        if (name.endsWith(IPV6_REVERSE)) {
+            return readReverseNetwork(name.substring(0, name.length() - IPV6_REVERSE.length()), true);
+        }
+        return Optional.empty();
+    }
+
+    /**
      * The name a reverse lookup of {@code address} asks for: {@code 10.1.168.192.in-addr.arpa}.
      */
     public static String reverseName(
@@ -159,17 +192,67 @@ public final class Names {
         }
         final StringBuilder address = new StringBuilder();
         for (int i = octets.size() - 1; i >= 0; i--) {
-            final String octet = octets.get(i);
-            if (octet.isEmpty() || octet.length() > 3 || !octet.chars().allMatch(Character::isDigit)
-                    || Integer.parseInt(octet) > MAX_OCTET) {
+            final int octet = octet(octets.get(i));
+            if (octet < 0) {
                 return Optional.empty();
             }
-            address.append(Integer.parseInt(octet));
+            address.append(octet);
             if (i > 0) {
                 address.append('.');
             }
         }
         return Optional.of(InetAddresses.forString(address.toString()));
+    }
+
+    /**
+     * The network the address labels at the end of {@code labels} name, most significant last:
+     * up to 4 octets, or up to 32 nibbles when {@code ipv6}.
+     */
+    private static Optional<ReverseNetwork> readReverseNetwork(
+            final String labels,
+            final boolean ipv6) {
+        final List<String> parts = DOTS.splitToList(labels);
+        final int maxLabels = ipv6 ? IPV6_NIBBLES : IPV4_LABELS;
+        final byte[] network = new byte[ipv6 ? IPV6_BYTES : IPV4_LABELS];
+        int read = 0;
+        while (read < maxLabels && read < parts.size()) {
+            final String label = parts.get(parts.size() - 1 - read);
+            final int value = ipv6 ? nibble(label) : octet(label);
+            if (value < 0) {
+                break;
+            }
+            if (ipv6) {
+                network[read / 2] |= (byte) (read % 2 == 0 ? value << NIBBLE_BITS : value);
+            } else {
+                network[read] = (byte) value;
+            }
+            read++;
+        }
+        if (read == 0) {
+            return Optional.empty();
+        }
+        final int prefixLength = read * (ipv6 ? NIBBLE_BITS : Byte.SIZE);
+        return Optional.of(new ReverseNetwork(Cidr.of(network, prefixLength), read < parts.size()));
+    }
+
+    /**
+     * A reverse-tree label's octet, 0 to 255, or -1 if it isn't one.
+     */
+    private static int octet(
+            final String label) {
+        if (label.isEmpty() || label.length() > 3 || !label.chars().allMatch(Character::isDigit)) {
+            return -1;
+        }
+        final int value = Integer.parseInt(label);
+        return value > MAX_OCTET ? -1 : value;
+    }
+
+    /**
+     * An {@code ip6.arpa} label's nibble, 0 to 15, or -1 if it isn't one.
+     */
+    private static int nibble(
+            final String label) {
+        return label.length() == 1 ? Character.digit(label.charAt(0), HEX) : -1;
     }
 
     private static Optional<InetAddress> reverseIpv6(
@@ -180,8 +263,7 @@ public final class Names {
         }
         final byte[] address = new byte[IPV6_BYTES];
         for (int i = 0; i < IPV6_NIBBLES; i++) {
-            final String nibble = nibbles.get(IPV6_NIBBLES - 1 - i);
-            final int value = nibble.length() == 1 ? Character.digit(nibble.charAt(0), HEX) : -1;
+            final int value = nibble(nibbles.get(IPV6_NIBBLES - 1 - i));
             if (value < 0) {
                 return Optional.empty();
             }
