@@ -113,13 +113,18 @@ footer p { margin: 0 0 4px; }
 .o-failed { border-color: var(--bad); color: var(--bad); background: transparent; }
 .o-refused { color: var(--muted); }
 
-/* The overview's top lists. */
-.top { margin: 4px 0 0; padding: 0 0 0 22px; font-size: 13px; }
-.top li { padding: 3px 0; border-bottom: 1px solid var(--line); }
-.top li { display: list-item; }
-.top-name { word-break: break-all; margin-right: 8px; }
+/*
+ * The overview's top lists: each row a number, the name, and the count on the right, side by side
+ * however long the name. A long name wraps in its own column, where a float would drop the count
+ * onto the next row; the numbers are counters, as a flex row has no list marker, right-aligned so
+ * 10 lines up with 9.
+ */
+.top { margin: 4px 0 0; padding: 0; list-style: none; counter-reset: top; font-size: 13px; }
+.top li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); counter-increment: top; }
+.top li::before { content: counter(top) "."; flex: none; min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.top-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .top-address { margin-left: 6px; }
-.top li > .muted { float: right; white-space: nowrap; }
+.top li > .muted { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* The live tail's and the lookup's controls. */
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 12px; }
