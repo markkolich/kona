@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue';
-import { api, links } from '../api.js';
+import { api } from '../api.js';
 import { PAGE_REFRESH_MILLIS, usePoll } from '../poll.js';
 import PageState from '../components/PageState.vue';
 import OutcomePill from '../components/OutcomePill.vue';
@@ -30,7 +30,7 @@ const lookup = async () => {
 
 <template>
   <h1>Hosts file</h1>
-  <p class="sub">Names in the hosts file are answered from it; a name pointed at 0.0.0.0 or :: is blocked. JSON: <a :href="links.api('/hosts')">api/v1/hosts</a></p>
+  <p class="sub">Names in the hosts file are answered from it; a name pointed at 0.0.0.0 or :: is blocked.</p>
   <h2>Look up a name</h2>
   <form class="controls" @submit.prevent="lookup">
     <input v-model="name" class="search" type="text" placeholder="example.com, or 10.1.168.192.in-addr.arpa" aria-label="Name" autocapitalize="off" autocorrect="off" spellcheck="false">

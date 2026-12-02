@@ -1,5 +1,5 @@
 <script setup>
-import { api, links } from '../api.js';
+import { api } from '../api.js';
 import { usePoll } from '../poll.js';
 import PageState from '../components/PageState.vue';
 
@@ -9,7 +9,7 @@ const { data: view, error } = usePoll(api.config);
 
 <template>
   <h1>Configuration</h1>
-  <p class="sub">Settings marked with their file are set there; the rest are Kona's defaults. Each notes the dnsmasq option it replaces. Changes take a restart, except the hosts file's contents. JSON: <a :href="links.api('/config')">api/v1/config</a></p>
+  <p class="sub">Settings marked with their file are set there; the rest are Kona's defaults. Each notes the dnsmasq option it replaces. Changes take a restart, except the hosts file's contents.</p>
   <PageState :data="view" :error="error">
     <div class="grid">
       <div v-for="section in view.sections" :key="section.name">

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { api, links } from '../api.js';
+import { api } from '../api.js';
 import { LIVE_QUERIES_MILLIS, usePoll } from '../poll.js';
 import QueriesTable from '../components/QueriesTable.vue';
 
@@ -58,7 +58,7 @@ const shown = computed(() => {
 
 <template>
   <h1>Queries</h1>
-  <p class="sub">Every query, as it arrives, newest first. JSON: <a :href="links.api('/queries')">api/v1/queries</a></p>
+  <p class="sub">Live queries, newest first.</p>
   <div class="controls">
     <button type="button" class="button" @click="paused = !paused">{{ paused ? '▶ Resume' : '⏸ Pause' }}</button>
     <span v-if="!paused" class="muted"><span class="live-dot"></span>live</span>

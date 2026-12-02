@@ -1,5 +1,5 @@
 <script setup>
-import { api, links } from '../api.js';
+import { api } from '../api.js';
 import { PAGE_REFRESH_MILLIS, usePoll } from '../poll.js';
 import PageState from '../components/PageState.vue';
 
@@ -8,7 +8,7 @@ const { data: view, error } = usePoll(api.diagnostics, PAGE_REFRESH_MILLIS);
 
 <template>
   <h1>Diagnostics</h1>
-  <p class="sub">Counts since Kona started, in memory only. JSON: <a :href="links.api('/diagnostics')">api/v1/diagnostics</a></p>
+  <p class="sub">Counts since server started.</p>
   <PageState :data="view" :error="error">
     <h2>Upstream servers</h2>
     <div class="scroll">

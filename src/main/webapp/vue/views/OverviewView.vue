@@ -1,5 +1,5 @@
 <script setup>
-import { api, links } from '../api.js';
+import { api } from '../api.js';
 import { OVERVIEW_REFRESH_MILLIS, usePoll } from '../poll.js';
 import PageState from '../components/PageState.vue';
 import LiveRate from '../components/LiveRate.vue';
@@ -12,8 +12,8 @@ const { data: view, error } = usePoll(api.overview, OVERVIEW_REFRESH_MILLIS);
 
 <template>
   <h1>Overview</h1>
-  <p class="sub">What Kona is answering, and how. JSON: <a :href="links.api('/overview')">api/v1/overview</a></p>
   <PageState :data="view" :error="error">
+    <p class="sub">Up {{ view.uptime }} &middot; build {{ view.build }}</p>
     <div v-if="view.warnings.length" class="warnings"><p v-for="w in view.warnings" :key="w">⚠️ {{ w }}</p></div>
     <div class="tiles">
       <div v-for="t in view.tiles" :key="t.label" class="tile">
@@ -48,6 +48,6 @@ const { data: view, error } = usePoll(api.overview, OVERVIEW_REFRESH_MILLIS);
         <ol class="top"><li v-for="t in view.topClients" :key="t.name"><span class="top-name"><router-link :to="{ name: 'client', params: { address: t.name } }">{{ t.label || t.name }}</router-link><span v-if="t.label" class="muted small top-address">{{ t.name }}</span></span><span class="muted">{{ t.count }} · {{ t.share }}</span></li></ol>
       </div>
     </div>
-    <p class="note">Top lists cover {{ view.window }}, kept in memory since Kona started.</p>
+    <p class="note">Top lists cover {{ view.window }}.</p>
   </PageState>
 </template>

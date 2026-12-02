@@ -12,7 +12,7 @@ const { data: view, error } = usePoll(api.clients, PAGE_REFRESH_MILLIS);
 
 <template>
   <h1>Clients</h1>
-  <p class="sub">Every device asking Kona, busiest in the last 24 hours first: <span class="here-key">answered here</span>, <span class="upstream-key">by upstream</span>, <span class="blocked-key">blocked</span>.</p>
+  <p class="sub">Clients using Kona, busiest first: <span class="here-key">answered here</span>, <span class="upstream-key">by upstream</span>, <span class="blocked-key">blocked</span>.</p>
   <PageState :data="view" :error="error">
     <div v-for="c in view.clients" :key="c.address" class="client-row">
       <div class="total-head">

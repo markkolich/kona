@@ -37,7 +37,7 @@ const updated = computed(() => refresh.updatedAt && refresh.updatedAt.toLocaleTi
   </main>
   <footer>
     <p>Kona {{ settings.version }} ({{ settings.buildNumber }})<template v-if="updated"> &middot; {{ updated }}</template><template v-if="refresh.intervalMillis > 0">, refreshes every {{ refresh.intervalMillis / 1000 }}s</template></p>
-    <p>Crafted with ❤️ by <a href="https://mark.koli.ch/">Mark S. Kolich</a>.</p>
-    <p>Kona is free &amp; open-source on <a href="https://github.com/markkolich/kona">GitHub</a>.</p>
+    <p>Crafted with ❤️ by <a href="https://mark.koli.ch/" target="_blank" rel="noopener noreferrer">Mark S. Kolich</a>.</p>
+    <p>Kona is free &amp; open-source on <a href="https://github.com/markkolich/kona" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
   </footer>
 </template>

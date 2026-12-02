@@ -42,8 +42,3 @@ export const api = {
   config: () => get('/config'),
   diagnostics: () => get('/diagnostics'),
 };
-
-// Links that leave the app: the JSON itself.
-export const links = {
-  api: (path) => `${base}${path}`,
-};

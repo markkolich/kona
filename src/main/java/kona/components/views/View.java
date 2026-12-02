@@ -233,8 +233,12 @@ public final class View {
      * @param topBlocked the blocked names asked about most
      * @param topClients the clients that ask most
      * @param warnings anything wrong, e.g. a hosts file that couldn't be read
+     * @param uptime how long Kona has been up, e.g. "3 days, 4 hours"
+     * @param build the build running
      */
     public record Overview(
+            String uptime,
+            String build,
             List<Tile> tiles,
             Day day,
             List<Query> recent,

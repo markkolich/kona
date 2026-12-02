@@ -131,7 +131,8 @@ public final class Views {
             warnings.add("The hosts file " + dns_.getConfig().getHostsFile() + " " + error
                     + ": every query is forwarded.");
         }
-        return new View.Overview(tiles, Charts.day(data.day(), Charts.DAY_CHART), recent,
+        return new View.Overview(Formats.duration(Duration.between(dns_.getStartedAt(), Instant.now())),
+                BuildVersion.getInstance().getBuildNumber(), tiles, Charts.day(data.day(), Charts.DAY_CHART), recent,
                 "the last " + Formats.count(events.size()) + " queries",
                 top(events, QueryLog.QueryEvent::name, e -> true, null),
                 top(events, QueryLog.QueryEvent::name,
