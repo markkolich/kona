@@ -45,6 +45,7 @@ import kona.engine.dns.resolve.Answer;
 import kona.engine.dns.resolve.Request;
 import kona.engine.dns.resolve.Resolver;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.concurrent.TimeUnit;
 
@@ -191,6 +192,10 @@ public final class TcpFrontend extends ChannelInitializer<SocketChannel> {
                 final Throwable cause) {
             if (cause instanceof DecoderException) {
                 resolver_.malformed();
+            } else if (!(cause instanceof IOException)) {
+                // Not the connection failing (a reset, say), which is the client's business, but
+                // a bug while answering a query.
+                resolver_.failed(Request.Transport.TCP, cause);
             }
             ctx.close();
         }

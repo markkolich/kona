@@ -33,6 +33,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.socket.DatagramPacket;
+import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.dns.DatagramDnsQuery;
 import io.netty.handler.codec.dns.DatagramDnsQueryDecoder;
 import io.netty.handler.codec.dns.DatagramDnsResponse;
@@ -107,8 +108,14 @@ public final class UdpFrontend extends SimpleChannelInboundHandler<DatagramDnsQu
     public void exceptionCaught(
             final ChannelHandlerContext ctx,
             final Throwable cause) {
-        // A datagram the decoder couldn't read. Never close the listener over one.
-        resolver_.malformed();
+        // Never close the listener, over anything.
+        if (cause instanceof DecoderException) {
+            // A datagram the decoder couldn't read as a query.
+            resolver_.malformed();
+        } else {
+            // Thrown while answering one it could: a bug, which counted as malformed went unseen.
+            resolver_.failed(Request.Transport.UDP, cause);
+        }
     }
 
     /**

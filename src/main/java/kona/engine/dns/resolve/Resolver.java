@@ -42,6 +42,8 @@ import kona.engine.metrics.Outcome;
 import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.RateMeter;
 import kona.engine.net.Cidr;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -68,6 +70,8 @@ import java.util.stream.Collectors;
  */
 public final class Resolver {
 
+    private static final Logger LOG = LoggerFactory.getLogger(Resolver.class);
+
     private static final int CLASS_IN = 1;
     private static final int Z_AD_CD = 0x3;
     private static final int MAX_LOGGED_ANSWERS = 8;
@@ -78,6 +82,12 @@ public final class Resolver {
      * queries in memory, and answers toward whatever source addresses they claimed.
      */
     /* package */ static final int MAX_WAITING = 64;
+
+    /**
+     * The most often a query that hit a bug is logged: whoever found it could otherwise repeat it
+     * to flood the log.
+     */
+    private static final long FAILURE_LOG_INTERVAL_MILLIS = TimeUnit.MINUTES.toMillis(1L);
 
     private final Rules rules_;
     private final long hostsTtlSeconds_;
@@ -98,6 +108,9 @@ public final class Resolver {
     private long tcp_;
     private long malformed_;
     private long blockedFromCache_;
+    // When a query that hit a bug was last logged (NettyLoop.now()), and how many have since.
+    private long failureLoggedAt_ = Long.MIN_VALUE;
+    private long failuresSinceLogged_;
 
     /**
      * How an answer gets back to the client: the front end the query came in on implements it.
@@ -294,6 +307,28 @@ public final class Resolver {
      */
     public void malformed() {
         malformed_++;
+    }
+
+    /**
+     * A query that couldn't be answered because of a bug, not because it was malformed: logged
+     * with its stack trace, at most once a minute, with how many more there were since.
+     */
+    public void failed(
+            final Request.Transport transport,
+            final Throwable cause) {
+        final long now = NettyLoop.now();
+        if (failureLoggedAt_ != Long.MIN_VALUE && now - failureLoggedAt_ < FAILURE_LOG_INTERVAL_MILLIS) {
+            failuresSinceLogged_++;
+            return;
+        }
+        if (failuresSinceLogged_ > 0L) {
+            LOG.warn("Failed to answer a {} query ({} more since the last one logged)", transport,
+                    failuresSinceLogged_, cause);
+        } else {
+            LOG.warn("Failed to answer a {} query", transport, cause);
+        }
+        failureLoggedAt_ = now;
+        failuresSinceLogged_ = 0L;
     }
 
     public void resolve(
