@@ -85,7 +85,8 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     the live tail), `RateMeter` (queries per second by series for the live chart, and each minute of the
     last 24 hours by series with its median upstream round trip, for the day chart), `ClientHistory` (each
     allowed client's quarter hours of the last 24 hours by series, at most 512 clients, the quietest
-    dropped), `Outcome`. All in memory: a restart starts them over.
+    dropped), `Outcome`. Saved across restarts with `kona.state.dir` (below); `QueryLog.after` skips slots
+    nothing has filled, as a restore into a larger `query-log.size` leaves.
 - `components/views/` is the pages' one model, as in Espresso: `Views` builds each page's record in `View`,
   formatted by `Formats`, with the 24-hour charts as SVG points from `Charts` (as Espresso's), and
   `controllers/api/v1/Dashboard` serves them: `/overview`, `/rate`, `/queries` (`?after=<seq>&limit=`),

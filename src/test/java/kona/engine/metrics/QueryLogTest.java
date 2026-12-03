@@ -86,4 +86,39 @@ public final class QueryLogTest {
                 Outcome.CACHED, "NOERROR", ImmutableList.of(), null, 100L, null).seq());
     }
 
+    /**
+     * Restored into a larger log (its size raised across a restart), the queries leave slots
+     * nothing has filled, which must be skipped rather than read.
+     */
+    @Test
+    public void restoresIntoALargerLog() {
+        final QueryLog before = new QueryLog(3);
+        for (final String name : ImmutableList.of("a", "b", "c", "d", "e")) {
+            add(before, name);
+        }
+        final QueryLog after = new QueryLog(10);
+        after.restore(before.all());
+        assertEquals(ImmutableList.of("c", "d", "e"), names(after.all()));
+        assertEquals(ImmutableList.of("d", "e"), names(after.after(3L, 10)));
+        assertEquals(5L, after.newest());
+        add(after, "f");
+        assertEquals(ImmutableList.of("c", "d", "e", "f"), names(after.all()));
+    }
+
+    /**
+     * A saved file with gaps in its numbers puts two queries a lap apart in one slot: only the
+     * one numbered for it is read back.
+     */
+    @Test
+    public void readsBackOnlyTheQueryNumberedForEachSlot() {
+        final QueryLog before = new QueryLog(10);
+        add(before, "a");
+        final QueryLog.QueryEvent first = before.all().get(0);
+        final QueryLog after = new QueryLog(4);
+        after.restore(ImmutableList.of(first, new QueryLog.QueryEvent(first.seq() + 4L, first.time(),
+                first.client(), first.transport(), "b", first.type(), first.outcome(), first.rcode(),
+                first.answers(), first.upstream(), first.micros(), first.detail())));
+        assertEquals(ImmutableList.of("b"), names(after.all()));
+    }
+
 }

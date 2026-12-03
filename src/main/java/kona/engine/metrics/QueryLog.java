@@ -33,8 +33,8 @@ import java.util.List;
 
 /**
  * The last {@code capacity} queries, newest last: what the live query page tails. Each gets the
- * next sequence number, so a page that has seen up to {@code n} asks for those after it. In
- * memory only, and fixed size: it starts again empty when Kona restarts.
+ * next sequence number, so a page that has seen up to {@code n} asks for those after it. Fixed
+ * size; saved across restarts by the state file ({@link #restore}).
  *
  * <p>Confined to the event loop.
  */
@@ -105,11 +105,9 @@ public final class QueryLog {
     }
 
     /**
-     * The newest event's sequence number, or 0 before the first.
-     */
-    /**
      * Puts back what {@link #all} gave before a restart, keeping each query's sequence number, so
-     * the numbers carry on from where they were.
+     * the numbers carry on from where they were. Into a larger log than the one saved, they leave
+     * slots that nothing has filled yet, which {@link #after} skips.
      */
     public void restore(
             final List<QueryEvent> events) {
@@ -119,6 +117,9 @@ public final class QueryLog {
         }
     }
 
+    /**
+     * The newest event's sequence number, or 0 before the first.
+     */
     public long newest() {
         return next_ - 1;
     }
@@ -133,7 +134,12 @@ public final class QueryLog {
         final long from = Math.max(Math.max(seq + 1, oldestHeld), next_ - Math.max(0, limit));
         final ImmutableList.Builder<QueryEvent> events = ImmutableList.builder();
         for (long s = from; s < next_; s++) {
-            events.add(ring_[(int) (s % ring_.length)]);
+            final QueryEvent event = ring_[(int) (s % ring_.length)];
+            // Only the event numbered s: a slot holds nothing, or one from another lap, when the
+            // log was restored from a smaller one or from a saved file with gaps in its numbers.
+            if (event != null && event.seq() == s) {
+                events.add(event);
+            }
         }
         return events.build();
     }
