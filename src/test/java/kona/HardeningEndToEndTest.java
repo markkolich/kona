@@ -64,7 +64,9 @@ public final class HardeningEndToEndTest extends AbstractEndToEndTest {
         } finally {
             response.release();
         }
-        assertTrue(getJson("/diagnostics").toString().contains("Not a query (dropped)"));
+        final String diagnostics = getJson("/diagnostics").toString();
+        assertTrue(diagnostics.contains("Not a query (dropped)"));
+        assertTrue(diagnostics.contains("Failed on a bug (logged)"));
     }
 
     @Test

@@ -86,12 +86,14 @@ public final class UdpFrontendTest {
     public void countsWhatIsNotAQueryAsMalformed() {
         receive(new byte[] {1, 2, 3});
         assertEquals(1L, resolver_.counters().malformed());
+        assertEquals(0L, resolver_.counters().failed());
     }
 
     @Test
     public void queryHittingABugIsNotMalformedAndTheListenerCarriesOn() {
         receive(TestDns.query(1, "foobar.example.com", TestDns.A));
         assertEquals(0L, resolver_.counters().malformed());
+        assertEquals(1L, resolver_.counters().failed());
 
         receive(TestDns.query(2, "foobar.home.foobar", TestDns.A));
         final DatagramPacket answer = channel_.readOutbound();

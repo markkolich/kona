@@ -59,8 +59,9 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     queries (`DatagramDnsQueryDecoder`, `TcpDnsQueryDecoder`) and encodes the answers Kona makes itself
     (`Messages.response`). `Messages.request` copies a query into a `Request`, since the query is released
     before an upstream answer arrives. In `exceptionCaught`, only a `DecoderException` is a malformed
-    message (`Resolver.malformed`); anything else thrown while answering is a bug, logged with its stack
-    trace at most once a minute (`Resolver.failed`; on TCP, not the connection's own `IOException`s).
+    message (`Resolver.malformed`); anything else thrown while answering is a bug, counted on `/diagnostics`
+    and logged with its stack trace at most once a minute (`Resolver.failed`; on TCP, not the connection's
+    own `IOException`s).
   - `engine/dns/resolve/Resolver` decides, in order: allow list (`kona.dns.allow`, else no reply at all); opcode,
     question count, class and AXFR/IXFR (NOTIMP/FORMERR/REFUSED); the hosts file; `Rules` (local and reserved
     domains, plain names, private reverse lookups → NXDOMAIN, never forwarded); the cache; then upstream, with

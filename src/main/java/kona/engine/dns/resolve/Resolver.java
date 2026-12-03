@@ -107,6 +107,7 @@ public final class Resolver {
     private long udp_;
     private long tcp_;
     private long malformed_;
+    private long failed_;
     private long blockedFromCache_;
     // When a query that hit a bug was last logged (NettyLoop.now()), and how many have since.
     private long failureLoggedAt_ = Long.MIN_VALUE;
@@ -197,6 +198,7 @@ public final class Resolver {
      * @param tcp queries over TCP
      * @param outcomes queries by how they were answered, in {@link Outcome}'s order
      * @param malformed messages that couldn't be read as a query
+     * @param failed queries that couldn't be answered because of a bug ({@link #failed})
      * @param pending questions waiting on upstream now
      * @param blockedFromCache queries blocked upstream (or dropped as rebinding) answered from the
      *     cache: counted in {@code outcomes} as blocked upstream, but answered here
@@ -206,6 +208,7 @@ public final class Resolver {
             long tcp,
             List<Long> outcomes,
             long malformed,
+            long failed,
             int pending,
             long blockedFromCache) {
 
@@ -310,12 +313,13 @@ public final class Resolver {
     }
 
     /**
-     * A query that couldn't be answered because of a bug, not because it was malformed: logged
-     * with its stack trace, at most once a minute, with how many more there were since.
+     * A query that couldn't be answered because of a bug, not because it was malformed: counted,
+     * and logged with its stack trace at most once a minute, with how many more there were since.
      */
     public void failed(
             final Request.Transport transport,
             final Throwable cause) {
+        failed_++;
         final long now = NettyLoop.now();
         if (failureLoggedAt_ != Long.MIN_VALUE && now - failureLoggedAt_ < FAILURE_LOG_INTERVAL_MILLIS) {
             failuresSinceLogged_++;
@@ -505,7 +509,7 @@ public final class Resolver {
 
     public Counters counters() {
         return new Counters(udp_, tcp_, Arrays.stream(outcomes_).boxed().collect(ImmutableList.toImmutableList()),
-                malformed_, pending_.size(), blockedFromCache_);
+                malformed_, failed_, pending_.size(), blockedFromCache_);
     }
 
     private void upstreamAnswered(

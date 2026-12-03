@@ -251,6 +251,7 @@ public final class Views {
                     + Formats.share(count, queries) + ")"));
         }
         rows.add(new View.Row("Not a query (dropped)", Formats.count(counters.malformed())));
+        rows.add(new View.Row("Failed on a bug (logged)", Formats.count(counters.failed())));
         rows.add(new View.Row("Waiting on upstream", String.valueOf(counters.pending())));
 
         final ResponseCache.Stats cache = data.cache();
