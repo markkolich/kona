@@ -48,7 +48,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Kona's one event loop, as in Espresso: a single-threaded Netty {@link EventLoopGroup}. Every
+ * Kona's one event loop: a single-threaded Netty {@link EventLoopGroup}. Every
  * channel (the UDP and TCP listeners, each client's TCP connection, and every socket to an
  * upstream server) is registered on it, and every timer runs on it, so the resolver, its cache
  * and the query log are confined to one thread and need no locks.

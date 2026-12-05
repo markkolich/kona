@@ -33,7 +33,7 @@ import java.time.Duration;
 import java.util.Locale;
 
 /**
- * How the pages, and the JSON of their views, show numbers, as in Espresso: counts with
+ * How the pages, and the JSON of their views, show numbers: counts with
  * separators, shares, latencies, durations and addresses.
  */
 public final class Formats {

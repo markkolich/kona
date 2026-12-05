@@ -391,8 +391,8 @@ public final class Views {
     }
 
     /**
-     * The client's name in the hosts file, without a local domain ("bytesize", not
-     * "bytesize.kolich.local"), or null.
+     * The client's name in the hosts file, without a local domain ("laptop", not
+     * "laptop.foobar.local"), or null.
      */
     private String clientName(
             final String client,

@@ -31,10 +31,9 @@ import java.net.UnknownHostException;
 
 /**
  * EDNS Client Subnet (RFC 7871): the option a forwarder adds to a query to say whose query it is.
- * Kona reads it only to tell apart the clients behind a forwarder it trusts, such as Espresso,
- * which sends every VPN device's DNS from the Pi's own address and adds each device's VPN address
- * here. Only a whole address counts (a /32 or a /128): a shorter prefix names a network, not a
- * device.
+ * Kona reads it only to tell apart the clients behind a forwarder it trusts, such as a VPN server
+ * that sends every device's DNS from its own address and adds each device's VPN address here. Only
+ * a whole address counts (a /32 or a /128): a shorter prefix names a network, not a device.
  *
  * <p>Kona never passes the option on: its queries upstream carry an OPT record of its own.
  */

@@ -29,8 +29,8 @@ package kona.components.views;
 import java.util.List;
 
 /**
- * The pages' records, as {@code /api/v1} serves them and the Vue front end draws them, as in
- * Espresso. Values come formatted for display, so the front end does no date or number math; the
+ * The pages' records, as {@code /api/v1} serves them and the Vue front end draws them. Values
+ * come formatted for display, so the front end does no date or number math; the
  * live chart's per-second counts ({@code /api/v1/rate}) are the one exception.
  */
 public final class View {

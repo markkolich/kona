@@ -42,8 +42,8 @@ import java.util.stream.Stream;
  *     domain-needed
  * @param bogusPriv never send a reverse lookup of a private address upstream, nor any other name
  *     in a private range's reverse tree (RFC 6303): dnsmasq's bogus-priv, and more
- * @param localDomains domains answered only from the hosts file, e.g. "kolich.local": dnsmasq's
- *     local=/kolich.local/
+ * @param localDomains domains answered only from the hosts file, e.g. "foobar.local": dnsmasq's
+ *     local=/foobar.local/
  * @param reservedDomains more domains answered only from the hosts file: the ones set aside for
  *     local use (local, home.arpa, internal, ...) and those routers use (lan, home, ...), which
  *     no public resolver has anything for, so asking one only tells it what's on the LAN

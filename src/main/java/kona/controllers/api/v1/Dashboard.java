@@ -52,7 +52,7 @@ import static curacao.core.servlet.HttpStatus.SC_BAD_REQUEST;
 import static curacao.core.servlet.HttpStatus.SC_NOT_FOUND;
 
 /**
- * The pages as JSON, as in Espresso: each route serves the record its page draws ({@link View}),
+ * The pages as JSON: each route serves the record its page draws ({@link View}),
  * with values formatted for display.
  *
  * <pre>

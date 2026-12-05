@@ -77,8 +77,8 @@ public final class KonaDnsConfigTest {
     public void refusesToForwardToItself() {
         assertThrows(KonaException.class, () -> config("kona.dns.bind = \"0.0.0.0:53\"\n"
                 + "kona.upstream.servers = [\"127.0.0.1\"]"));
-        assertThrows(KonaException.class, () -> config("kona.dns.bind = \"192.168.1.10:53\"\n"
-                + "kona.upstream.servers = [\"192.168.1.10:53\"]"));
+        assertThrows(KonaException.class, () -> config("kona.dns.bind = \"192.168.77.10:53\"\n"
+                + "kona.upstream.servers = [\"192.168.77.10:53\"]"));
         // Another port on loopback is someone else.
         assertEquals(5353, config("kona.dns.bind = \"0.0.0.0:53\"\n"
                 + "kona.upstream.servers = [\"127.0.0.1:5353\"]").getUpstreams().get(0).getPort());

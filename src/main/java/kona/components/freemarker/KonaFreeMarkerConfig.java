@@ -46,7 +46,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * FreeMarker, loading templates from the webapp base resource ({@code src/main/webapp} from the
- * source tree, {@code webapp/} in the fat JAR), as in Espresso and Onyx.
+ * source tree, {@code webapp/} in the fat JAR).
  *
  * <p>Output is HTML with auto-escaping: the pages show query names and addresses that arrive
  * from the network.

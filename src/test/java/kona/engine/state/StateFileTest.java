@@ -57,11 +57,11 @@ public final class StateFileTest {
         meter.add(1_000L, Outcome.FORWARDED);
         meter.upstreamLatency(1_000L, 30_000L);
         final ClientHistory clients = new ClientHistory();
-        clients.add(1_000L, SAVED, "192.168.1.11", Outcome.BLOCKED);
+        clients.add(1_000L, SAVED, "192.168.77.11", Outcome.BLOCKED);
         final QueryLog log = new QueryLog(10);
-        log.add(SAVED, "192.168.1.11", "UDP", "foobar.example.com", "A", Outcome.FORWARDED, "NOERROR",
+        log.add(SAVED, "192.168.77.11", "UDP", "foobar.example.com", "A", Outcome.FORWARDED, "NOERROR",
                 ImmutableList.of("192.0.2.1", "CNAME foobar.example.net"), "192.0.2.53", 31_000L, null);
-        log.add(SAVED, "192.168.1.11", "TCP", "ads.example.com", "AAAA", Outcome.BLOCKED, null,
+        log.add(SAVED, "192.168.77.11", "TCP", "ads.example.com", "AAAA", Outcome.BLOCKED, null,
                 ImmutableList.of(), null, 200L, "in the hosts file as 0.0.0.0");
         final ResponseCache.Saved answer = new ResponseCache.Saved(
                 new ResponseCache.Key("foobar.example.com", 1, 1, true, false, false), new byte[] {1, 2, 3}, 5_000L,

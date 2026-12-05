@@ -1,5 +1,5 @@
 /*
- * Kona's pages, in Espresso's style: light by default, dark when the system is. The live chart's
+ * Kona's pages: light by default, dark when the system is. The live chart's
  * colors (--here, --upstream, --blocked) are shared by its lines and the text that names them
  * (.here-key, ...); each outcome has its pill color (.o-hosts, ...).
  */

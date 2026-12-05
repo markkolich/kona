@@ -33,10 +33,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The 24-hour charts, drawn here as SVG polylines so the front end only scales them to the page
- * (as Espresso's {@code Charts}): the overview's, from {@link RateMeter.Day}'s minutes, and each
- * client's, from its quarter hours. The query lines sum their buckets into the chart's points, all
- * on one scale; the overview's upstream latency is a line on a scale of its own.
+ * The 24-hour charts, drawn here as SVG polylines so the front end only scales them to the page:
+ * the overview's, from {@link RateMeter.Day}'s minutes, and each client's, from its quarter hours.
+ * The query lines sum their buckets into the chart's points, all on one scale; the overview's
+ * upstream latency is a line on a scale of its own.
  */
 /* package */ final class Charts {
 

@@ -130,7 +130,7 @@ public final class Names {
     }
 
     /**
-     * The address a reverse lookup asks about: {@code 10.1.168.192.in-addr.arpa} is 192.168.1.10,
+     * The address a reverse lookup asks about: {@code 53.77.168.192.in-addr.arpa} is 192.168.77.53,
      * and an {@code ip6.arpa} name of 32 nibbles an IPv6 address. Empty for anything else, partial
      * names (whole networks) included.
      */
@@ -147,9 +147,9 @@ public final class Names {
 
     /**
      * The network a name in the reverse tree is about, read from the address labels nearest
-     * {@code in-addr.arpa} or {@code ip6.arpa}: {@code 1.168.192.in-addr.arpa} is 192.168.1.0/24,
-     * and {@code 10.1.168.192.in-addr.arpa} 192.168.1.10/32. Labels in front of those don't change
-     * the network, so DNS-SD's {@code lb._dns-sd._udp.0.1.168.192.in-addr.arpa} is 192.168.1.0/32,
+     * {@code in-addr.arpa} or {@code ip6.arpa}: {@code 77.168.192.in-addr.arpa} is 192.168.77.0/24,
+     * and {@code 53.77.168.192.in-addr.arpa} 192.168.77.53/32. Labels in front of those don't change
+     * the network, so DNS-SD's {@code lb._dns-sd._udp.0.77.168.192.in-addr.arpa} is 192.168.77.0/32,
      * with {@link ReverseNetwork#below()} set. Empty for a name outside the reverse tree, or with
      * no address labels at all.
      */
@@ -165,7 +165,7 @@ public final class Names {
     }
 
     /**
-     * The name a reverse lookup of {@code address} asks for: {@code 10.1.168.192.in-addr.arpa}.
+     * The name a reverse lookup of {@code address} asks for: {@code 53.77.168.192.in-addr.arpa}.
      */
     public static String reverseName(
             final InetAddress address) {

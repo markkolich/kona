@@ -25,7 +25,7 @@
 
         <!--
             Overrides of versions kolich-parent manages, so that its inherited dependencyManagement
-            resolves to these instead. Same as Espresso and Onyx: Jetty 12 is not a drop-in for Jetty 11, it needs
+            resolves to these instead. Jetty 12 is not a drop-in for Jetty 11, it needs
             the EE11 artifacts below, and kolich-parent still manages Jetty 11 for its other consumers.
         -->
         <jetty.version>12.1.15</jetty.version>

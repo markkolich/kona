@@ -41,7 +41,7 @@ public final class ClientSubnetTest {
 
     @Test
     public void readsAWholeIpv4Address() {
-        assertEquals(InetAddresses.forString("192.168.2.2"), ClientSubnet.address(ecs(1, 32, 0, 192, 168, 2, 2)));
+        assertEquals(InetAddresses.forString("10.77.0.2"), ClientSubnet.address(ecs(1, 32, 0, 10, 77, 0, 2)));
     }
 
     @Test
@@ -56,8 +56,8 @@ public final class ClientSubnetTest {
 
     @Test
     public void findsItAmongOtherOptions() {
-        assertEquals(InetAddresses.forString("192.168.2.3"),
-                ClientSubnet.address(Bytes.concat(COOKIE, ecs(1, 32, 0, 192, 168, 2, 3), COOKIE)));
+        assertEquals(InetAddresses.forString("10.77.0.3"),
+                ClientSubnet.address(Bytes.concat(COOKIE, ecs(1, 32, 0, 10, 77, 0, 3), COOKIE)));
     }
 
     /**
@@ -68,13 +68,13 @@ public final class ClientSubnetTest {
     public void ignoresAnythingButOneWholeAddress() {
         assertNull(ClientSubnet.address(new byte[0]), "no options");
         assertNull(ClientSubnet.address(COOKIE), "no Client Subnet option");
-        assertNull(ClientSubnet.address(ecs(1, 24, 0, 192, 168, 2)), "a /24");
-        assertNull(ClientSubnet.address(ecs(1, 32, 24, 192, 168, 2, 2)), "a scope prefix in a query");
-        assertNull(ClientSubnet.address(ecs(1, 32, 0, 192, 168, 2)), "too few address bytes");
-        assertNull(ClientSubnet.address(ecs(3, 32, 0, 192, 168, 2, 2)), "an unknown family");
-        assertNull(ClientSubnet.address(Bytes.concat(ecs(1, 32, 0, 192, 168, 2, 2), ecs(1, 32, 0, 192, 168, 2, 3))),
+        assertNull(ClientSubnet.address(ecs(1, 24, 0, 10, 77, 0)), "a /24");
+        assertNull(ClientSubnet.address(ecs(1, 32, 24, 10, 77, 0, 2)), "a scope prefix in a query");
+        assertNull(ClientSubnet.address(ecs(1, 32, 0, 10, 77, 0)), "too few address bytes");
+        assertNull(ClientSubnet.address(ecs(3, 32, 0, 10, 77, 0, 2)), "an unknown family");
+        assertNull(ClientSubnet.address(Bytes.concat(ecs(1, 32, 0, 10, 77, 0, 2), ecs(1, 32, 0, 10, 77, 0, 3))),
                 "two of them");
-        final byte[] truncated = ecs(1, 32, 0, 192, 168, 2, 2);
+        final byte[] truncated = ecs(1, 32, 0, 10, 77, 0, 2);
         assertNull(ClientSubnet.address(Arrays.copyOf(truncated, truncated.length - 1)), "truncated");
         assertNull(ClientSubnet.address(new byte[] {0, 8, 0}), "a truncated option header");
     }

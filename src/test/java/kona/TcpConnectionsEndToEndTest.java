@@ -101,10 +101,10 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
                 }
             }
             assertEquals(ImmutableList.of(81, 82, 80), ids, "the hosts file's answers before upstream's");
-            assertEquals(ImmutableList.of(ImmutableList.of("192.168.1.11"), ImmutableList.of("192.168.1.10"),
+            assertEquals(ImmutableList.of(ImmutableList.of("192.168.77.11"), ImmutableList.of("192.168.77.10"),
                     ImmutableList.of("192.0.2.80")), answers);
             // And the connection is still good for more.
-            assertEquals(ImmutableList.of("192.168.1.11"), ask(socket, 83, "laptop.home.foobar"));
+            assertEquals(ImmutableList.of("192.168.77.11"), ask(socket, 83, "laptop.home.foobar"));
         }
         assertEquals(1L, upstream_.count("slow.example.com"));
     }
@@ -116,7 +116,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
             // so it stays open; the silent one, which never asks anything, is closed meanwhile.
             long lastAnswer = 0L;
             for (int i = 0; i < 4; i++) {
-                assertEquals(ImmutableList.of("192.168.1.10"), ask(busy, 90 + i, "foobar.home.foobar"));
+                assertEquals(ImmutableList.of("192.168.77.10"), ask(busy, 90 + i, "foobar.home.foobar"));
                 lastAnswer = System.nanoTime();
                 Thread.sleep(700L);
             }
@@ -162,7 +162,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
         }
         // Everyone else is answered all the while.
         try (Socket other = connect()) {
-            assertEquals(ImmutableList.of("192.168.1.11"), ask(other, 121, "laptop.home.foobar"));
+            assertEquals(ImmutableList.of("192.168.77.11"), ask(other, 121, "laptop.home.foobar"));
         }
     }
 
@@ -175,7 +175,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
             final List<Socket> sockets = ImmutableList.of(first, second, third);
             for (int i = 0; i < sockets.size(); i++) {
                 // Answered, so the server has counted it.
-                assertEquals(ImmutableList.of("192.168.1.10"), ask(sockets.get(i), 100 + i, "foobar.home.foobar"));
+                assertEquals(ImmutableList.of("192.168.77.10"), ask(sockets.get(i), 100 + i, "foobar.home.foobar"));
             }
             try (Socket extra = connect()) {
                 assertTrue(isClosed(extra), "one past the limit");
@@ -183,12 +183,12 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
             assertEquals(MAX_CONNECTIONS, connections()[0]);
             assertEquals(refusedBefore + 1L, connections()[1]);
             // The others are unaffected, and closing one makes room for another.
-            assertEquals(ImmutableList.of("192.168.1.11"), ask(second, 110, "laptop.home.foobar"));
+            assertEquals(ImmutableList.of("192.168.77.11"), ask(second, 110, "laptop.home.foobar"));
             // The client hangs up (its FIN, as close sends; Netty then closes its side).
             first.shutdownOutput();
             awaitOpenConnections(MAX_CONNECTIONS - 1);
             try (Socket another = connect()) {
-                assertEquals(ImmutableList.of("192.168.1.10"), ask(another, 111, "foobar.home.foobar"));
+                assertEquals(ImmutableList.of("192.168.77.10"), ask(another, 111, "foobar.home.foobar"));
                 assertFalse(isClosedWithin(another));
             }
             assertEquals(refusedBefore + 1L, connections()[1]);

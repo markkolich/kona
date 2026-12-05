@@ -243,8 +243,8 @@ public final class Resolver {
      * @param maxPending the most distinct questions waiting on upstream at once
      * @param allowed the networks queries are answered for
      * @param clientSubnetFrom the forwarders whose queries are counted as from the address in their
-     *     Client Subnet option (RFC 7871), e.g. Espresso, which sends every VPN device's DNS from
-     *     the Pi's own address
+     *     Client Subnet option (RFC 7871), e.g. a VPN server that sends every device's DNS from
+     *     its own address
      */
     public Resolver(
             final Rules rules,

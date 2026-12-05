@@ -41,7 +41,7 @@ public final class CidrTest {
     @Test
     public void matchesItsOwnFamily() {
         final Cidr lan = Cidr.parse("192.168.0.0/16");
-        assertTrue(lan.contains(InetAddresses.forString("192.168.1.10")));
+        assertTrue(lan.contains(InetAddresses.forString("192.168.77.10")));
         assertFalse(lan.contains(InetAddresses.forString("192.169.0.1")));
         assertFalse(lan.contains(InetAddresses.forString("fd00::1")));
         final Cidr ula = Cidr.parse("fc00::/7");
@@ -58,7 +58,7 @@ public final class CidrTest {
         mapped[11] = (byte) 0xFF;
         mapped[12] = (byte) 192;
         mapped[13] = (byte) 168;
-        mapped[14] = 1;
+        mapped[14] = 77;
         mapped[15] = 10;
         assertTrue(Cidr.parse("192.168.0.0/16").contains(Inet6Address.getByAddress(null, mapped, -1)));
     }
@@ -74,15 +74,15 @@ public final class CidrTest {
 
     @Test
     public void makesANetworkFromBytes() {
-        assertEquals(Cidr.parse("192.168.0.0/16"), Cidr.of(new byte[] {(byte) 192, (byte) 168, 1, 10}, 16), "masked");
+        assertEquals(Cidr.parse("192.168.0.0/16"), Cidr.of(new byte[] {(byte) 192, (byte) 168, 77, 10}, 16), "masked");
         assertEquals(Cidr.parse("fd00::/8"), Cidr.of(InetAddresses.forString("fd00::12").getAddress(), 8));
     }
 
     @Test
     public void containsTheNetworksWhollyWithinIt() {
         final Cidr lan = Cidr.parse("192.168.0.0/16");
-        assertTrue(lan.contains(Cidr.parse("192.168.1.0/24")));
-        assertTrue(lan.contains(Cidr.parse("192.168.1.10/32")));
+        assertTrue(lan.contains(Cidr.parse("192.168.77.0/24")));
+        assertTrue(lan.contains(Cidr.parse("192.168.77.10/32")));
         assertTrue(lan.contains(lan), "itself");
         assertFalse(lan.contains(Cidr.parse("192.0.0.0/8")), "only partly within");
         assertFalse(lan.contains(Cidr.parse("10.1.0.0/16")));

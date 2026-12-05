@@ -53,7 +53,7 @@ public interface DnsConfig {
 
     /**
      * The forwarders whose queries are counted as from the address in their EDNS Client Subnet
-     * option, e.g. Espresso for its VPN devices.
+     * option, e.g. a VPN server for its devices.
      */
     List<Cidr> getClientSubnetFrom();
 

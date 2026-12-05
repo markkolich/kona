@@ -3,8 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { LIVE_RATE_MILLIS, usePoll } from '../poll.js';
 
-// Queries per second, each second of the last minute, scrolling continuously: Espresso's live
-// throughput chart (LiveThroughput.vue), with three series instead of two.
+// Queries per second, each second of the last minute, scrolling continuously, in
+// three series.
 //
 // Each response is the last 62 complete seconds, numbered by the server. Rather than animate when
 // a response happens to land (polls aren't exactly a second apart, which jitters), the chart is

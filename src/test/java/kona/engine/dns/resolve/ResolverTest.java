@@ -60,12 +60,12 @@ public final class ResolverTest {
 
     private static final Rules RULES = new Rules(true, true, ImmutableList.of("home.foobar"), ImmutableList.of("lan"),
             true, true, ImmutableList.of("rebind-ok.foobar"));
-    private static final InetSocketAddress LAN_CLIENT = new InetSocketAddress("192.168.1.50", 5353);
+    private static final InetSocketAddress LAN_CLIENT = new InetSocketAddress("192.168.77.50", 5353);
     private static final InetSocketAddress UPSTREAM = new InetSocketAddress("192.0.2.53", 53);
     /**
-     * A forwarder Kona believes about who its queries are for, as Espresso on the Pi.
+     * A forwarder Kona believes about who its queries are for, such as a VPN server.
      */
-    private static final InetSocketAddress FORWARDER = new InetSocketAddress("192.168.1.10", 40_000);
+    private static final InetSocketAddress FORWARDER = new InetSocketAddress("192.168.77.10", 40_000);
 
     private final List<Asked> asked_ = Lists.newArrayList();
     private QueryLog log_;
@@ -103,10 +103,10 @@ public final class ResolverTest {
         log_ = new QueryLog(100);
         clients_ = new ClientHistory();
         resolver_ = new Resolver(RULES, 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
-                ImmutableList.of(Cidr.parse("192.168.1.10/32")),
+                ImmutableList.of(Cidr.parse("192.168.77.10/32")),
                 (name, type, dnsClass, rd, z, edns, callback) -> asked_.add(new Asked(name, type, callback)),
                 new ResponseCache(100, 0L, 86_400L, false), log_, new RateMeter(0L), clients_,
-                EtcHosts.parse("test", "192.168.1.10 foobar.home.foobar foobar\n0.0.0.0 ads.example.com\n"));
+                EtcHosts.parse("test", "192.168.77.10 foobar.home.foobar foobar\n0.0.0.0 ads.example.com\n"));
     }
 
     private static Request request(
@@ -143,7 +143,7 @@ public final class ResolverTest {
         final Captured reply = resolve(request(1, "Foobar.home.foobar", TestDns.A));
         assertEquals(TestDns.NOERROR, reply.answer_.rcode());
         assertTrue(reply.answer_.authoritative());
-        assertEquals("192.168.1.10", reply.answer_.records().get(0).address().getHostAddress());
+        assertEquals("192.168.77.10", reply.answer_.records().get(0).address().getHostAddress());
         assertEquals(7200L, reply.answer_.records().get(0).ttl());
         assertEquals(Outcome.HOSTS, lastOutcome());
         assertEquals(Outcome.BLOCKED, resolver_.local("ads.example.com", TestDns.AAAA).orElseThrow().outcome());
@@ -212,7 +212,7 @@ public final class ResolverTest {
         assertTrue(localhost.relayed_ != null, "rebind-localhost-ok");
 
         final Captured ok = resolve(request(3, "nas.rebind-ok.foobar", TestDns.A));
-        asked_.get(2).callback().answered(upstreamAnswer("nas.rebind-ok.foobar", "192.168.1.5"), UPSTREAM);
+        asked_.get(2).callback().answered(upstreamAnswer("nas.rebind-ok.foobar", "192.168.77.5"), UPSTREAM);
         assertTrue(ok.relayed_ != null, "rebind-domain-ok");
     }
 
@@ -253,33 +253,33 @@ public final class ResolverTest {
         resolve(new Request(new InetSocketAddress("203.0.113.9", 5353), Request.Transport.UDP, 2, 0, 1,
                 "foobar.home.foobar", TestDns.A, 1, true, 0, null, System.nanoTime()));
         assertEquals(1, clients_.size(), "not the client outside the allowed networks");
-        assertEquals(1L, clients_.snapshot(0L, "192.168.1.50").orElseThrow().here());
+        assertEquals(1L, clients_.snapshot(0L, "192.168.77.50").orElseThrow().here());
     }
 
     /**
-     * Espresso sends every VPN device's DNS from the Pi's own address, naming the device in an EDNS
+     * A VPN server sends every device's DNS from its own address, naming the device in an EDNS
      * Client Subnet option: from a forwarder in client-subnet-from, the query counts as that
      * device's, in the query log and the clients' history.
      */
     @Test
     public void countsATrustedForwardersQueriesAsTheClientItNames() {
-        final Captured reply = resolve(fromSubnet(FORWARDER, "192.168.2.2"));
+        final Captured reply = resolve(fromSubnet(FORWARDER, "10.77.0.2"));
         assertNotNull(reply.answer_, "answered, back to the forwarder");
-        assertEquals("192.168.2.2", lastEvent().client());
-        assertEquals(1L, clients_.snapshot(0L, "192.168.2.2").orElseThrow().here());
-        assertTrue(clients_.snapshot(0L, "192.168.1.10").isEmpty(), "not the forwarder itself");
+        assertEquals("10.77.0.2", lastEvent().client());
+        assertEquals(1L, clients_.snapshot(0L, "10.77.0.2").orElseThrow().here());
+        assertTrue(clients_.snapshot(0L, "192.168.77.10").isEmpty(), "not the forwarder itself");
     }
 
     @Test
     public void ignoresAClientSubnetFromAnyoneElse() {
-        resolve(fromSubnet(LAN_CLIENT, "192.168.2.2"));
-        assertEquals("192.168.1.50", lastEvent().client(), "a LAN device can't pass for another");
-        assertTrue(clients_.snapshot(0L, "192.168.2.2").isEmpty());
+        resolve(fromSubnet(LAN_CLIENT, "10.77.0.2"));
+        assertEquals("192.168.77.50", lastEvent().client(), "a LAN device can't pass for another");
+        assertTrue(clients_.snapshot(0L, "10.77.0.2").isEmpty());
     }
 
     @Test
     public void clientSubnetDoesntGetAnOutsiderAnswered() {
-        final Captured reply = resolve(fromSubnet(new InetSocketAddress("203.0.113.9", 5353), "192.168.1.50"));
+        final Captured reply = resolve(fromSubnet(new InetSocketAddress("203.0.113.9", 5353), "192.168.77.50"));
         assertNull(reply.answer_, "the allow list is checked against where the query came from");
         assertNull(reply.relayed_);
         assertEquals("203.0.113.9", lastEvent().client());
@@ -320,7 +320,7 @@ public final class ResolverTest {
         assertEquals(TestDns.NXDOMAIN,
                 resolver_.local("5.0.0.10.in-addr.arpa", TestDns.PTR).orElseThrow().answer().rcode());
         // The LAN's network has the hosts file's addresses in it: it exists, with no records.
-        final Resolver.Local lan = resolver_.local("1.168.192.in-addr.arpa", TestDns.PTR).orElseThrow();
+        final Resolver.Local lan = resolver_.local("77.168.192.in-addr.arpa", TestDns.PTR).orElseThrow();
         assertEquals(TestDns.NOERROR, lan.answer().rcode());
         assertTrue(lan.answer().records().isEmpty());
         // Public networks' names go upstream.

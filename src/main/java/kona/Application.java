@@ -39,8 +39,8 @@ import picocli.CommandLine.Option;
 /**
  * Entry point. Boots a Jetty web-server hosting the Curacao dispatcher (the HTTP admin API and the
  * pages); Curacao in turn instantiates every component under the {@code kona} boot-package, which
- * includes the DNS server itself. Its lifecycle is therefore tied to the Servlet context, as in
- * Espresso: the DNS listeners start when Jetty starts and stop when Jetty stops.
+ * includes the DNS server itself. Its lifecycle is therefore tied to the Servlet context: the DNS
+ * listeners start when Jetty starts and stop when Jetty stops.
  */
 public final class Application {
 
@@ -51,9 +51,9 @@ public final class Application {
     private static final String THREAD_NAME_FORMAT = "jetty-kona-%d";
 
     /**
-     * Static files, from {@code src/main/webapp/static} ({@code webapp/static} in the fat JAR), as
-     * in Onyx: the front end Vite builds into {@code static/app}, whose file names carry a hash of
-     * their content, so a new build is fetched at once however long the old one may be cached.
+     * Static files, from {@code src/main/webapp/static} ({@code webapp/static} in the fat JAR): the
+     * front end Vite builds into {@code static/app}, whose file names carry a hash of their content,
+     * so a new build is fetched at once however long the old one may be cached.
      */
     private static final String STATIC_PATH_SPEC = "/static/*";
     private static final String STATIC_CACHE_CONTROL = "public,max-age=3600";
@@ -70,7 +70,7 @@ public final class Application {
             defaultValue = "127.0.0.1")
     private String host_;
 
-    @Option(names = {"--port"}, paramLabel = "PORT", description = "HTTP admin API and pages port (8084 on the Pi).",
+    @Option(names = {"--port"}, paramLabel = "PORT", description = "HTTP admin API and pages port.",
             defaultValue = "8080", required = true)
     private int port_;
 

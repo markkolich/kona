@@ -52,8 +52,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 public final class UdpFrontendTest {
 
-    private static final InetSocketAddress KONA = new InetSocketAddress("192.168.1.10", 53);
-    private static final InetSocketAddress LAN_CLIENT = new InetSocketAddress("192.168.1.50", 5353);
+    private static final InetSocketAddress KONA = new InetSocketAddress("192.168.77.10", 53);
+    private static final InetSocketAddress LAN_CLIENT = new InetSocketAddress("192.168.77.50", 5353);
 
     private Resolver resolver_;
     private EmbeddedChannel channel_;
@@ -66,7 +66,7 @@ public final class UdpFrontendTest {
                 ImmutableList.of(), (name, type, dnsClass, rd, z, edns, callback) -> {
                     throw new IllegalStateException("foobar");
                 }, new ResponseCache(100, 0L, 86_400L, false), new QueryLog(100), new RateMeter(0L),
-                new ClientHistory(), EtcHosts.parse("test", "192.168.1.20 foobar.home.foobar foobar\n"));
+                new ClientHistory(), EtcHosts.parse("test", "192.168.77.20 foobar.home.foobar foobar\n"));
         channel_ = new EmbeddedChannel();
         new UdpFrontend(resolver_).addTo(channel_.pipeline());
     }
@@ -101,7 +101,7 @@ public final class UdpFrontendTest {
         final DnsResponse response = TestDns.decode(ByteBufUtil.getBytes(answer.content()));
         try {
             assertEquals(2, response.id());
-            assertEquals(ImmutableList.of("192.168.1.20"), TestDns.answers(response));
+            assertEquals(ImmutableList.of("192.168.77.20"), TestDns.answers(response));
         } finally {
             response.release();
             answer.release();

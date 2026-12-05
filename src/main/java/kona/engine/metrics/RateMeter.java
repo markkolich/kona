@@ -34,10 +34,9 @@ import java.util.SplittableRandom;
 
 /**
  * Queries per second, each second of the last minute, by where they were answered: here (the
- * hosts file, the cache, or not found locally), by upstream, or blocked. The overview's live chart,
- * as Espresso's {@code ThroughputMeter} is its live throughput chart. Also each minute of the last
- * 24 hours, the same way, for the overview's day chart (as Espresso's {@code TrafficHistory}), with
- * each minute's median upstream round trip. In memory only: all of it starts again from nothing when
+ * hosts file, the cache, or not found locally), by upstream, or blocked: the overview's live chart.
+ * Also each minute of the last 24 hours, the same way, for the overview's day chart, with each
+ * minute's median upstream round trip. In memory only: all of it starts again from nothing when
  * Kona restarts.
  *
  * <p>Times are the event loop's monotonic milliseconds. Confined to the event loop.

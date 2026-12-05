@@ -60,7 +60,7 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
             assertEquals(TestDns.NOERROR, response.code().intValue());
             assertTrue(response.isAuthoritativeAnswer(), "aa, as dnsmasq sets for the hosts file");
             assertTrue(response.isRecursionAvailable());
-            assertEquals(ImmutableList.of("192.168.1.10"), TestDns.answers(response));
+            assertEquals(ImmutableList.of("192.168.77.10"), TestDns.answers(response));
             assertEquals(7200L, TestDns.answer(response, 0).timeToLive(), "hosts.ttl, dnsmasq's local-ttl");
         } finally {
             response.release();
@@ -68,7 +68,7 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
         // The short name on the same line too, and over TCP.
         final DnsResponse tcp = tcp(TestDns.query(2, "foobar", TestDns.A));
         try {
-            assertEquals(ImmutableList.of("192.168.1.10"), TestDns.answers(tcp));
+            assertEquals(ImmutableList.of("192.168.77.10"), TestDns.answers(tcp));
         } finally {
             tcp.release();
         }
@@ -105,7 +105,7 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
         try {
             assertEquals("PRINTER.home.FOOBAR", TestDns.questionName(response));
             assertEquals("PRINTER.home.FOOBAR.", TestDns.answer(response, 0).name());
-            assertEquals(ImmutableList.of("192.168.1.13"), TestDns.answers(response));
+            assertEquals(ImmutableList.of("192.168.77.13"), TestDns.answers(response));
         } finally {
             response.release();
         }
@@ -152,7 +152,7 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
 
     @Test
     public void answersReverseLookupsOfItsAddresses() throws Exception {
-        final DnsResponse ptr = udp(TestDns.query(9, "10.1.168.192.in-addr.arpa", TestDns.PTR));
+        final DnsResponse ptr = udp(TestDns.query(9, "10.77.168.192.in-addr.arpa", TestDns.PTR));
         final DnsResponse v6 = udp(TestDns.query(10,
                 "2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.d.f.ip6.arpa", TestDns.PTR));
         try {
@@ -172,10 +172,10 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
                 // domain-needed
                 "printer",
                 // bogus-priv
-                "99.1.168.192.in-addr.arpa", "5.0.0.10.in-addr.arpa", "1.0.16.172.in-addr.arpa",
+                "99.77.168.192.in-addr.arpa", "5.0.0.10.in-addr.arpa", "1.0.16.172.in-addr.arpa",
                 // ... and names under a private network's reverse name, as DNS-SD asks for each
                 // interface's network (RFC 6763 section 11), a VPN's /32 included
-                "lb._dns-sd._udp.0.1.168.192.in-addr.arpa", "b._dns-sd._udp.208.195.1.10.in-addr.arpa",
+                "lb._dns-sd._udp.0.77.168.192.in-addr.arpa", "b._dns-sd._udp.208.195.1.10.in-addr.arpa",
                 "lb._dns-sd._udp.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.d.f.ip6.arpa",
                 // ... and a private network's own name, with no hosts-file address in it
                 "16.172.in-addr.arpa",
@@ -214,7 +214,7 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
      */
     @Test
     public void answersAPrivateNetworkWithHostsFileAddressesWithNoRecords() throws Exception {
-        for (final String name : ImmutableList.of("1.168.192.in-addr.arpa", "168.192.in-addr.arpa")) {
+        for (final String name : ImmutableList.of("77.168.192.in-addr.arpa", "168.192.in-addr.arpa")) {
             final DnsResponse response = udp(TestDns.query(14, name, TestDns.PTR));
             try {
                 assertEquals(TestDns.NOERROR, response.code().intValue(), name);
@@ -225,7 +225,7 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
             assertEquals("local", lastQuery().path("outcome").asText(), name);
         }
         // A hosts-file address's own name has a PTR record and nothing else.
-        final DnsResponse a = udp(TestDns.query(15, "10.1.168.192.in-addr.arpa", TestDns.A));
+        final DnsResponse a = udp(TestDns.query(15, "10.77.168.192.in-addr.arpa", TestDns.A));
         try {
             assertEquals(TestDns.NOERROR, a.code().intValue());
             assertEquals(ImmutableList.of(), TestDns.answers(a));
@@ -244,14 +244,14 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
         } finally {
             before.release();
         }
-        Files.writeString(hostsFile_, "\n192.168.1.99 new.home.foobar\n", StandardCharsets.UTF_8,
+        Files.writeString(hostsFile_, "\n192.168.77.99 new.home.foobar\n", StandardCharsets.UTF_8,
                 StandardOpenOption.APPEND);
         boolean found = false;
         for (int i = 0; i < 50 && !found; i++) {
             Thread.sleep(100L);
             final DnsResponse after = udp(TestDns.query(14, "new.home.foobar", TestDns.A));
             try {
-                found = TestDns.answers(after).equals(ImmutableList.of("192.168.1.99"));
+                found = TestDns.answers(after).equals(ImmutableList.of("192.168.77.99"));
             } finally {
                 after.release();
             }

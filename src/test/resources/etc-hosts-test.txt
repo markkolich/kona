@@ -3,11 +3,11 @@
 ::1 localhost
 
 # The LAN
-192.168.1.10 foobar.home.foobar foobar
-192.168.1.11 laptop.home.foobar laptop
-192.168.1.12 dual.home.foobar
+192.168.77.10 foobar.home.foobar foobar
+192.168.77.11 laptop.home.foobar laptop
+192.168.77.12 dual.home.foobar
 fd00::12 dual.home.foobar
-192.168.1.13 Printer.Home.Foobar.   # mixed case, a trailing dot and a comment
+192.168.77.13 Printer.Home.Foobar.   # mixed case, a trailing dot and a comment
 
 # Blocklist
 0.0.0.0 ads.example.com

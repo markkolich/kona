@@ -1,37 +1,39 @@
-# Kona config for the Pi, installed as /opt/kona/kona.conf (owner root, group kona, mode 0640:
-# Kona, running as kona, reads it but can't change it). Each setting is the dnsmasq option in
-# /etc/dnsmasq.conf it replaces.
+# An example Kona config for a server replacing dnsmasq, installed as /opt/kona/kona.conf (owner
+# root, group kona, mode 0640: Kona, running as kona, reads it but can't change it). Each setting
+# is the dnsmasq option in /etc/dnsmasq.conf it replaces.
 include "application"
 
 kona {
 
   dns {
-    # interface=eth0 (plus loopback, which dnsmasq always answers): every interface, as the Pi
-    # has only eth0. The allow list (application.conf) keeps the answers to private networks.
+    # interface=eth0 (plus loopback, which dnsmasq always answers): every interface. The allow
+    # list (application.conf) keeps the answers to private networks.
     bind = "0.0.0.0:53"
-    # Espresso, on this Pi, sends every VPN device's DNS from the Pi's address and names the device
-    # (espresso.network.dns-client-subnet): show each one's queries as its own VPN address's.
-    client-subnet-from = ["192.168.1.10/32"]
+    # A forwarder, such as a VPN server, that sends its devices' DNS from its own address and names
+    # each device in EDNS Client Subnet: show each device's queries as its own.
+    # client-subnet-from = ["192.168.0.2/32"]
   }
 
   hosts {
-    # dnsmasq read /etc/hosts too: the LAN's names and the StevenBlack blocklist.
+    # dnsmasq reads /etc/hosts too: the LAN's names, and a blocklist if you keep one there.
     file = "/etc/hosts"
     # local-ttl=7200
     ttl = 2h
   }
 
   upstream {
-    # server=45.90.28.117, server=45.90.30.117 (NextDNS), no-resolv, all-servers: both asked at
-    # once, the first answer used, and /etc/resolv.conf never read (it points at Kona itself).
-    servers = ["45.90.28.117", "45.90.30.117"]
+    # server=..., no-resolv, all-servers: every server asked at once, the first answer used, and
+    # /etc/resolv.conf never read (it points at Kona itself). Here NextDNS over TLS: the name
+    # carries your configuration ID (on NextDNS's setup page), so no linked IP is needed.
+    servers = ["45.90.28.0", "45.90.30.0"]
+    tls-name = "abc123.dns.nextdns.io"
   }
 
   cache {
     # min-cache-ttl=300, and ten times dnsmasq's cache-size=1000: a whole answer costs Kona well under
     # a kilobyte, so 10,000 is some 5-10 MB, and keeps long-TTL answers through a busy day. Not
     # no-negcache: "not found" answers are cached too, for their SOA's negative TTL (min-ttl doesn't
-    # raise it), so a name asked again and again isn't asked of NextDNS each time.
+    # raise it), so a name asked again and again isn't asked upstream each time.
     size = 10000
     min-ttl = 5m
     negative = true
@@ -40,11 +42,11 @@ kona {
   rules {
     # domain-needed and bogus-priv are on by default, and reserved-domains (local, lan, home.arpa,
     # internal, ...) are never sent upstream: see application.conf.
-    # local=/kolich.local/
-    local-domains = ["kolich.local"]
-    # stop-dns-rebind (on by default), rebind-localhost-ok, rebind-domain-ok=/kolich.local/
+    # local=/foobar.local/
+    local-domains = ["foobar.local"]
+    # stop-dns-rebind (on by default), rebind-localhost-ok, rebind-domain-ok=/foobar.local/
     rebind-localhost-ok = true
-    rebind-ok-domains = ["kolich.local"]
+    rebind-ok-domains = ["foobar.local"]
   }
 
   state {

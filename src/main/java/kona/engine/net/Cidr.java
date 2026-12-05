@@ -35,7 +35,7 @@ import java.util.Arrays;
 /**
  * An IPv4 or IPv6 network, e.g. {@code 192.168.0.0/16} or {@code fc00::/7}. A network of one family
  * never contains an address of the other, except that IPv4-mapped IPv6 addresses
- * ({@code ::ffff:192.168.1.10}) are treated as the IPv4 address they carry.
+ * ({@code ::ffff:192.168.77.53}) are treated as the IPv4 address they carry.
  */
 public final class Cidr {
 

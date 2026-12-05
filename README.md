@@ -28,7 +28,7 @@ forwards everything else to upstream servers (e.g., NextDNS), and shows every qu
   the hosts file), how it was answered (hosts file, blocked, cached, forwarded, blocked upstream), the
   answer and how long it took, with queries per second live, the last 24 hours with upstream's latency
   through the day, and the names, blocked names and clients asked most. Each device has a page of its
-  own, with its last 24 hours. Devices behind a forwarder that names them, as Espresso does for its VPN
+  own, with its last 24 hours. Devices behind a forwarder that names them, as a VPN server can for its
   devices (EDNS Client Subnet), show up as themselves rather than as the forwarder. A lookup shows how
   any name would be answered, without asking anyone.
 - **Any upstream, all at once.** Every question goes to each upstream server (NextDNS, Cloudflare, ...)
@@ -47,26 +47,26 @@ forwards everything else to upstream servers (e.g., NextDNS), and shows every qu
   its answer must match; identical questions in flight share one upstream query; only private networks
   are answered, and UDP answers are capped at 1232 bytes, so Kona can't be used for amplification. TCP
   connections are limited, time out when idle and are read no faster than their answers are.
-- **A drop-in for dnsmasq.** Every option the Pi's dnsmasq used has its equivalent (below), on UDP and
+- **A drop-in for dnsmasq.** dnsmasq's usual DNS options have their equivalents (below), on UDP and
   TCP port 53.
 - **Fast on Linux.** Netty's native epoll transport, receiving queries in batches with `recvmmsg` and
   sending answers with `sendmmsg`, on one thread with no locks. One runnable JAR, Java 21.
 
 ## Replacing dnsmasq
 
-It replaces dnsmasq's DNS on a Pi, option for option:
+It replaces dnsmasq's DNS, option for option:
 
 | dnsmasq | Kona |
 |---|---|
 | `interface=eth0`, `--local-service` | `kona.dns.bind = "0.0.0.0:53"`, `kona.dns.allow` (private ranges) |
 | `/etc/hosts`, `local-ttl=7200` | `kona.hosts.file`, `kona.hosts.ttl = 2h`; re-read within seconds of a change, no SIGHUP |
 | `server=...`, `no-resolv`, `all-servers` | `kona.upstream.servers`: every server asked at once, the first good answer used |
-| `cache-size`, `min-cache-ttl`, `no-negcache` | `kona.cache.size`, `min-ttl`, `negative = false` (the Pi caches "not found" answers: `negative = true`) |
+| `cache-size`, `min-cache-ttl`, `no-negcache` | `kona.cache.size`, `min-ttl`, `negative = false` (to cache "not found" answers: `negative = true`) |
 | `domain-needed`, `bogus-priv` | `kona.rules.domain-needed`, `bogus-priv` (on by default) |
-| `local=/kolich.local/` | `kona.rules.local-domains = ["kolich.local"]` |
+| `local=/foobar.local/` | `kona.rules.local-domains = ["foobar.local"]` |
 | `stop-dns-rebind`, `rebind-localhost-ok`, `rebind-domain-ok` | `kona.rules.rebind-protection`, `rebind-localhost-ok`, `rebind-ok-domains` |
 
-`tools/kona.conf.example` is the Pi's `/etc/dnsmasq.conf`, translated.
+`tools/kona.conf.example` is a typical `/etc/dnsmasq.conf`, translated.
 
 Where Kona differs on purpose: a name in the hosts file is answered for every record type (AAAA, HTTPS
 and the rest with no records), so a blocked name does not hit the upstream; dnsmasq 2.80 forwarded the types
@@ -130,8 +130,8 @@ does not need root.
 
 With `kona.state.dir` set, Kona keeps its cache, the last 24 hours, each client's history and the query
 log across restarts: saved there every minute and when it stops, as `kona.state.json` (`jq` reads it),
-and read back when it starts, aged by the time it was down. On the Pi that's `/run/kona`, a RAM disk systemd keeps for Kona across restarts and
-deploys and clears on reboot; in development, `~/.kona`.
+and read back when it starts, aged by the time it was down. `tools/kona.service` uses `/run/kona`, a RAM
+disk systemd keeps for Kona across restarts and deploys and clears on reboot; in development, `~/.kona`.
 
 ## License
 

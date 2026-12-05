@@ -60,29 +60,29 @@ public final class NamesTest {
 
     @Test
     public void readsReverseLookups() {
-        assertEquals(Optional.of(InetAddresses.forString("192.168.1.10")),
-                Names.reverseAddress("10.1.168.192.in-addr.arpa"));
+        assertEquals(Optional.of(InetAddresses.forString("192.168.77.10")),
+                Names.reverseAddress("10.77.168.192.in-addr.arpa"));
         assertEquals(Optional.of(InetAddresses.forString("fd00::12")), Names.reverseAddress(
                 "2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.d.f.ip6.arpa"));
         assertEquals(Optional.empty(), Names.reverseAddress("168.192.in-addr.arpa"), "a whole network");
-        assertEquals(Optional.empty(), Names.reverseAddress("300.1.168.192.in-addr.arpa"));
+        assertEquals(Optional.empty(), Names.reverseAddress("300.77.168.192.in-addr.arpa"));
         assertEquals(Optional.empty(), Names.reverseAddress("www.example.com"));
-        assertEquals("10.1.168.192.in-addr.arpa", Names.reverseName(InetAddresses.forString("192.168.1.10")));
+        assertEquals("10.77.168.192.in-addr.arpa", Names.reverseName(InetAddresses.forString("192.168.77.10")));
         assertEquals(Optional.of(InetAddresses.forString("2001:db8::1")),
                 Names.reverseAddress(Names.reverseName(InetAddresses.forString("2001:db8::1"))));
     }
 
     @Test
     public void readsTheNetworkAReverseNameIsAbout() {
-        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.1.0/24"), false)),
-                Names.reverseNetwork("1.168.192.in-addr.arpa"));
-        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.1.10/32"), false)),
-                Names.reverseNetwork("10.1.168.192.in-addr.arpa"), "an address");
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.77.0/24"), false)),
+                Names.reverseNetwork("77.168.192.in-addr.arpa"));
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.77.10/32"), false)),
+                Names.reverseNetwork("10.77.168.192.in-addr.arpa"), "an address");
         assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("10.0.0.0/8"), false)),
                 Names.reverseNetwork("10.in-addr.arpa"));
         // DNS-SD's browse-domain questions: labels in front, then the interface's network.
-        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.1.0/32"), true)),
-                Names.reverseNetwork("lb._dns-sd._udp.0.1.168.192.in-addr.arpa"));
+        assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.77.0/32"), true)),
+                Names.reverseNetwork("lb._dns-sd._udp.0.77.168.192.in-addr.arpa"));
         assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("10.1.195.208/32"), true)),
                 Names.reverseNetwork("lb._dns-sd._udp.208.195.1.10.in-addr.arpa"));
         assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("4.3.2.1/32"), true)),

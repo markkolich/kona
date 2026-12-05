@@ -42,12 +42,12 @@ public final class ClientHistoryTest {
     @Test
     public void countsEachClientsQuartersBySeries() {
         final ClientHistory history = new ClientHistory();
-        history.add(1_000L, FIRST, "192.168.1.11", Outcome.HOSTS);
-        history.add(2_000L, FIRST, "192.168.1.11", Outcome.FORWARDED);
-        history.add(ClientHistory.QUARTER_MILLIS + 1_000L, LATER, "192.168.1.11", Outcome.BLOCKED_UPSTREAM);
-        history.add(3_000L, FIRST, "192.168.1.12", Outcome.CACHED);
+        history.add(1_000L, FIRST, "192.168.77.11", Outcome.HOSTS);
+        history.add(2_000L, FIRST, "192.168.77.11", Outcome.FORWARDED);
+        history.add(ClientHistory.QUARTER_MILLIS + 1_000L, LATER, "192.168.77.11", Outcome.BLOCKED_UPSTREAM);
+        history.add(3_000L, FIRST, "192.168.77.12", Outcome.CACHED);
 
-        final ClientHistory.Snapshot foobar = history.snapshot(ClientHistory.QUARTER_MILLIS + 2_000L, "192.168.1.11")
+        final ClientHistory.Snapshot foobar = history.snapshot(ClientHistory.QUARTER_MILLIS + 2_000L, "192.168.77.11")
                 .orElseThrow();
         final int last = ClientHistory.QUARTERS - 1;
         assertEquals(ClientHistory.QUARTERS, foobar.hereQuarters().size());
@@ -59,15 +59,15 @@ public final class ClientHistoryTest {
         assertEquals(FIRST, foobar.firstSeen());
         assertEquals(LATER, foobar.lastSeen());
         assertEquals(2, history.snapshots(0L).size());
-        assertFalse(history.snapshot(0L, "192.168.1.99").isPresent());
+        assertFalse(history.snapshot(0L, "192.168.77.99").isPresent());
     }
 
     @Test
     public void forgetsQuartersOlderThanADayButNotTheTotals() {
         final ClientHistory history = new ClientHistory();
-        history.add(0L, FIRST, "192.168.1.11", Outcome.FORWARDED);
+        history.add(0L, FIRST, "192.168.77.11", Outcome.FORWARDED);
         final long dayLater = ClientHistory.QUARTERS * ClientHistory.QUARTER_MILLIS;
-        final ClientHistory.Snapshot later = history.snapshot(dayLater, "192.168.1.11").orElseThrow();
+        final ClientHistory.Snapshot later = history.snapshot(dayLater, "192.168.77.11").orElseThrow();
         assertEquals(0L, later.lastDay());
         assertEquals(1L, later.upstream(), "since Kona started");
     }
@@ -90,13 +90,13 @@ public final class ClientHistoryTest {
     @Test
     public void restoresClientsMovedOnByTheQuartersDown() {
         final ClientHistory before = new ClientHistory();
-        before.add(1_000L, FIRST, "192.168.1.11", Outcome.BLOCKED);
-        before.add(2_000L, LATER, "192.168.1.11", Outcome.CACHED);
+        before.add(1_000L, FIRST, "192.168.77.11", Outcome.BLOCKED);
+        before.add(2_000L, LATER, "192.168.77.11", Outcome.CACHED);
 
         // A new process, an hour (4 quarters) later by the wall clock.
         final ClientHistory after = new ClientHistory();
         after.restore(before.snapshots(3_000L), 9_000_000L, 4L);
-        final ClientHistory.Snapshot client = after.snapshot(9_000_000L, "192.168.1.11").orElseThrow();
+        final ClientHistory.Snapshot client = after.snapshot(9_000_000L, "192.168.77.11").orElseThrow();
         final int last = ClientHistory.QUARTERS - 1;
         assertEquals(1L, client.blockedQuarters().get(last - 4));
         assertEquals(1L, client.hereQuarters().get(last - 4));

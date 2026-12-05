@@ -123,7 +123,7 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
     }
 
     /**
-     * On Linux (the DNS server, or a container: see CLAUDE.md) the sockets run on epoll, as Espresso's do.
+     * On Linux (the DNS server, or a container: see CLAUDE.md) the sockets run on epoll.
      */
     @Test
     public void usesEpollWhereItIsAvailable() throws Exception {
@@ -182,7 +182,7 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
     @Test
     public void looksNamesUpWithoutAskingAnyone() throws Exception {
         assertEquals("hosts", getJson("/lookup?name=Foobar.home.foobar").path("outcome").asText());
-        assertEquals("192.168.1.10", getJson("/lookup?name=foobar.home.foobar").path("answers").get(0).asText());
+        assertEquals("192.168.77.10", getJson("/lookup?name=foobar.home.foobar").path("answers").get(0).asText());
         assertEquals("blocked", getJson("/lookup?name=ads.example.com&type=aaaa").path("outcome").asText());
         assertEquals("local", getJson("/lookup?name=nothere.home.foobar").path("outcome").asText());
         final JsonNode forwarded = getJson("/lookup?name=lookup.example.com&type=HTTPS");

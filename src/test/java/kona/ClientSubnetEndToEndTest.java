@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Queries from a trusted forwarder (here, the test itself on loopback) are counted as from the
- * device its EDNS Client Subnet option names, as Espresso's VPN devices are on the Pi: in the query
+ * device its EDNS Client Subnet option names, as a VPN server's devices can be: in the query
  * log, with the device's name from the hosts file, and on the Clients tab. Answers still come back
  * to the forwarder.
  */
@@ -58,21 +58,21 @@ public final class ClientSubnetEndToEndTest extends AbstractEndToEndTest {
 
     @Test
     public void countsQueriesAsFromTheClientTheForwarderNames() throws Exception {
-        // 192.168.1.11 is "laptop" in the test hosts file.
+        // 192.168.77.11 is "laptop" in the test hosts file.
         final DnsResponse response = udp(withClientSubnet(TestDns.ednsQuery(1, "foobar.home.foobar", TestDns.A, 512,
-                false), 192, 168, 1, 11));
+                false), 192, 168, 77, 11));
         try {
-            assertEquals("192.168.1.10", TestDns.answers(response).get(0), "answered, back to the forwarder");
+            assertEquals("192.168.77.10", TestDns.answers(response).get(0), "answered, back to the forwarder");
         } finally {
             response.release();
         }
         final JsonNode query = lastQuery();
-        assertEquals("192.168.1.11", query.path("client").asText());
+        assertEquals("192.168.77.11", query.path("client").asText());
         assertEquals("laptop", query.path("clientName").asText());
 
         boolean listed = false;
         for (final JsonNode client : getJson("/clients").path("clients")) {
-            listed |= "192.168.1.11".equals(client.path("address").asText());
+            listed |= "192.168.77.11".equals(client.path("address").asText());
         }
         assertTrue(listed, "on the Clients tab");
     }
@@ -85,9 +85,9 @@ public final class ClientSubnetEndToEndTest extends AbstractEndToEndTest {
 
     @Test
     public void ignoresAPrefixShorterThanAWholeAddress() throws Exception {
-        udp(withClientSubnet(TestDns.ednsQuery(3, "foobar.home.foobar", TestDns.A, 512, false), 192, 168, 1))
+        udp(withClientSubnet(TestDns.ednsQuery(3, "foobar.home.foobar", TestDns.A, 512, false), 192, 168, 77))
                 .release();
-        assertFalse("192.168.1.0".equals(lastQuery().path("client").asText()));
+        assertFalse("192.168.77.0".equals(lastQuery().path("client").asText()));
         assertEquals("127.0.0.1", lastQuery().path("client").asText());
     }
 

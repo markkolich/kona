@@ -1,5 +1,5 @@
-# systemd unit for Kona on the Pi, following the /opt/<app> layout of beacon, espresso, onyx and
-# unifi-rebooter there, but as its own unprivileged user, kona, not root:
+# An example systemd unit for Kona, with Kona under /opt/kona, running as its own unprivileged
+# user, kona, not root:
 #
 #   sudo adduser --system --group --no-create-home --home /nonexistent kona
 #   scp dist/kona-0.1-runnable.jar foobar:/opt/kona/      # once: ln -s it as latest.jar
@@ -13,7 +13,7 @@
 #       && sudo systemctl enable --now kona
 # and back:
 #   sudo systemctl disable --now kona && sudo systemctl unmask dnsmasq && sudo systemctl enable --now dnsmasq
-# Kona registers 127.0.0.1 with resolvconf for the Pi's own /etc/resolv.conf, as dnsmasq did
+# Kona registers 127.0.0.1 with resolvconf for the server's own /etc/resolv.conf, as dnsmasq does
 # (ExecStartPost below).
 #
 # To deploy a new build, scp the JAR over the old one and: sudo systemctl restart kona
@@ -37,14 +37,12 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-# Java 21, installed under /opt/kona/java the way Espresso and Onyx bundle their own (the system
-# /usr/bin/java is 11). Port 8084 on the Pi for the pages and the API: Onyx, unifi-rebooter,
-# beacon and Espresso have 8080-8083. In development Kona runs on the default, 8080. The admin
-# API stays on localhost.
-ExecStart=/opt/kona/java/latest/bin/java -Xms32m -Xmx160m -Dconfig.file=/opt/kona/kona.conf -jar /opt/kona/latest.jar --port 8084
-# As dnsmasq's unit did: point the Pi's own /etc/resolv.conf at Kona while it runs (resolvconf
-# merges this with eth0's DHCP entry), and take it out again when it stops. "+" runs these two as
-# root; Kona itself never is.
+# Java 21 or later, here a JDK installed under /opt/kona/java. The pages and the API are on the
+# default port, 8080 (--port to change it). The admin API stays on localhost.
+ExecStart=/opt/kona/java/latest/bin/java -Xms32m -Xmx160m -Dconfig.file=/opt/kona/kona.conf -jar /opt/kona/latest.jar
+# As dnsmasq's unit does: point the server's own /etc/resolv.conf at Kona while it runs
+# (resolvconf merges this with the interface's DHCP entry), and take it out again when it stops.
+# "+" runs these two as root; Kona itself never is.
 ExecStartPost=+/bin/sh -c 'echo "nameserver 127.0.0.1" | /sbin/resolvconf -a lo.kona'
 ExecStopPost=+/sbin/resolvconf -d lo.kona
 # /run/kona (a RAM disk) for what Kona keeps across restarts (kona.state.dir): systemd makes it,

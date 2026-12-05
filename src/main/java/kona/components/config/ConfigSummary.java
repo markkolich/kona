@@ -40,7 +40,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Every setting, for the configuration page and {@code api/v1/config}, as in Espresso: each with
+ * Every setting, for the configuration page and {@code api/v1/config}: each with
  * where its value came from (Kona's defaults, the config file, or system properties), and, for
  * those that replace one, the dnsmasq option it stands in for.
  *

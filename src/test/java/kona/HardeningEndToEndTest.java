@@ -60,7 +60,7 @@ public final class HardeningEndToEndTest extends AbstractEndToEndTest {
         // Still answering.
         final DnsResponse response = udp(TestDns.query(3, "foobar.home.foobar", TestDns.A));
         try {
-            assertEquals(ImmutableList.of("192.168.1.10"), TestDns.answers(response));
+            assertEquals(ImmutableList.of("192.168.77.10"), TestDns.answers(response));
         } finally {
             response.release();
         }
@@ -93,7 +93,7 @@ public final class HardeningEndToEndTest extends AbstractEndToEndTest {
         // Still answering.
         final DnsResponse response = tcp(TestDns.query(20, "laptop", TestDns.A));
         try {
-            assertEquals(ImmutableList.of("192.168.1.11"), TestDns.answers(response));
+            assertEquals(ImmutableList.of("192.168.77.11"), TestDns.answers(response));
         } finally {
             response.release();
         }

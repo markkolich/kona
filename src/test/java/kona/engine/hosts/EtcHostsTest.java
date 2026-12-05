@@ -43,12 +43,12 @@ public final class EtcHostsTest {
     public void readsAHostsFile() throws Exception {
         final EtcHosts hosts = EtcHosts.load(Paths.get("src/test/resources/etc-hosts-test.txt"));
         final EtcHosts.Entry foobar = hosts.lookup("foobar.home.foobar").orElseThrow();
-        assertEquals(ImmutableList.of(InetAddresses.forString("192.168.1.10")), foobar.addresses());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.168.77.10")), foobar.addresses());
         assertFalse(foobar.isBlocked());
         assertTrue(hosts.lookup("foobar").isPresent(), "every name on the line");
         // Several lines for one name.
         final EtcHosts.Entry dual = hosts.lookup("dual.home.foobar").orElseThrow();
-        assertEquals(ImmutableList.of(InetAddresses.forString("192.168.1.12")), dual.ipv4());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.168.77.12")), dual.ipv4());
         assertEquals(ImmutableList.of(InetAddresses.forString("fd00::12")), dual.ipv6());
         // Lower cased, the trailing dot and the comment gone.
         assertTrue(hosts.lookup("printer.home.foobar").isPresent());
@@ -66,10 +66,10 @@ public final class EtcHostsTest {
     @Test
     public void answersReverseLookupsWithTheFirstName() {
         final EtcHosts hosts = EtcHosts.parse("test", "127.0.0.1 localhost\n127.0.0.1 localhost.localdomain local\n"
-                + "192.168.1.10 foobar.home.foobar foobar\n");
+                + "192.168.77.10 foobar.home.foobar foobar\n");
         assertEquals(Optional.of("localhost"), hosts.nameOf(InetAddresses.forString("127.0.0.1")));
-        assertEquals(Optional.of("foobar.home.foobar"), hosts.nameOf(InetAddresses.forString("192.168.1.10")));
-        assertEquals(Optional.empty(), hosts.nameOf(InetAddresses.forString("192.168.1.11")));
+        assertEquals(Optional.of("foobar.home.foobar"), hosts.nameOf(InetAddresses.forString("192.168.77.10")));
+        assertEquals(Optional.empty(), hosts.nameOf(InetAddresses.forString("192.168.77.11")));
         assertEquals(3, hosts.stats().lines());
     }
 

@@ -170,7 +170,7 @@ public final class DnsServer implements CuracaoComponent {
                     .option(ChannelOption.SO_RCVBUF, SOCKET_BUFFER_BYTES)
                     .option(ChannelOption.SO_SNDBUF, SOCKET_BUFFER_BYTES);
             if (loop_.isNativeTransport()) {
-                // As Espresso's ESP socket: up to RECEIVE_BATCH queries per recvmmsg, each in a slot
+                // Up to RECEIVE_BATCH queries per recvmmsg, each in a slot
                 // of QUERY_SLOT bytes (recvmmsg truncates what doesn't fit a slot; no query comes
                 // near it).
                 udp.option(EpollChannelOption.MAX_DATAGRAM_PAYLOAD_SIZE, QUERY_SLOT)

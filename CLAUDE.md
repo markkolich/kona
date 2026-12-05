@@ -4,11 +4,10 @@ This file provides guidance to Claude Code when working with this repository.
 
 ## Project Overview
 
-Kona: a DNS server for the home network, replacing dnsmasq on the Pi. Java 21, Curacao 8.1.0 on
-Jetty 12 (EE11), Netty 4.2 for all DNS I/O, single fat JAR, following the same bootstrap and build pattern
-as `~/workspace/espresso-vpn` and `~/workspace/onyx`. It answers names in `/etc/hosts` (the LAN's names and
-the StevenBlack blocklist) itself, forwards everything else to NextDNS, and serves a Vue control panel that
-shows every query live.
+Kona: a DNS server for the home network, a replacement for dnsmasq. Java 21, Curacao 8.1.0 on
+Jetty 12 (EE11), Netty 4.2 for all DNS I/O, single fat JAR. It answers names in `/etc/hosts` (the LAN's
+names and any blocklist kept there) itself, forwards everything else upstream (NextDNS, say), and serves
+a Vue control panel that shows every query live.
 
 ## Build & Run Commands
 
@@ -17,7 +16,7 @@ mvn clean package                 # → dist/kona-0.1-runnable.jar (runs tests, 
 mvn test                          # end-to-end tests boot the full stack against fake upstream servers
 mvn test -Dtest=ForwardingEndToEndTest
 mvn test -Dskip.installnodenpm -Dskip.npm   # backend only, no front end build
-# The suite on Linux aarch64 (as the Pi), so it runs on epoll: macOS is always NIO.
+# The suite on Linux aarch64, so it runs on epoll: macOS is always NIO.
 docker run --rm -v ~/.m2:/root/.m2 -v "$PWD":/src:ro maven:3.9-eclipse-temurin-21 bash -c \
   'mkdir /work && cd /src && tar --exclude=./src/main/webapp/node --exclude=./src/main/webapp/node_modules \
   --exclude=./target --exclude=./dist -cf - . | tar -C /work -xf - && cd /work && mvn -o test -Dskip.installnodenpm -Dskip.npm'
@@ -37,18 +36,17 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
 ## Architecture
 
 - `Application` builds Jetty with curacao-jetty12-server's `CuracaoJettyServer.Builder` (context `/kona`);
-  Curacao then builds every `@Component` under the `kona` boot-package. Port 8080 by default, 8084 on the Pi
-  (`--port`, in `tools/kona.service`).
-- `components/dns/DnsServer` owns everything DNS: one single-threaded Netty loop (`engine/dns/loop/NettyLoop`,
-  as in Espresso: Netty's native epoll on 64-bit Linux, which the Pi's 64-bit JVM is, else NIO; the startup
-  log and `/status` say which), the UDP and TCP listeners on `kona.dns.bind`, the `Resolver`, its
-  `ResponseCache`, `QueryLog` and `RateMeter`, and the `Forwarder`. Sockets bind in the constructor, so a
+  Curacao then builds every `@Component` under the `kona` boot-package. Port 8080 by default (`--port`).
+- `components/dns/DnsServer` owns everything DNS: one single-threaded Netty loop (`engine/dns/loop/NettyLoop`:
+  Netty's native epoll on 64-bit Linux with a 64-bit JVM, else NIO; the startup log and `/status` say
+  which), the UDP and TCP listeners on `kona.dns.bind`, the `Resolver`, its `ResponseCache`, `QueryLog` and
+  `RateMeter`, and the `Forwarder`. Sockets bind in the constructor, so a
   taken port fails startup. **All DNS state is confined to that one loop thread**: no locks; the HTTP API
   reads it through `DnsServer.call(...)`. The hosts file is read at startup and re-read by a watcher thread
   (`kona.hosts.reload-interval`) when its mtime or size changes, then swapped in on the loop. With
-  `kona.state.dir` set (`/run/kona` on the Pi, a RAM disk systemd keeps across restarts), the cache, the
-  24-hour history, `ClientHistory` and the `QueryLog` are saved there (`kona.state.json`, JSON readable with
-  jq, objects indented and arrays on one line) by `engine/state/StateFile` every
+  `kona.state.dir` set (`/run/kona` in `tools/kona.service`, a RAM disk systemd keeps across restarts), the
+  cache, the 24-hour history, `ClientHistory` and the `QueryLog` are saved there (`kona.state.json`, JSON
+  readable with jq, objects indented and arrays on one line) by `engine/state/StateFile` every
   `kona.state.save-interval` and once more in `destroy()` (copied on the loop, written on the background
   thread), and restored in the constructor before the sockets bind, aged by the wall-clock time since:
   Kona's monotonic clock starts again with each process. A missing, foreign or other-version file means
@@ -100,22 +98,22 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     allowed client's quarter hours of the last 24 hours by series, at most 512 clients, the quietest
     dropped), `Outcome`. Saved across restarts with `kona.state.dir` (below); `QueryLog.after` skips slots
     nothing has filled, as a restore into a larger `query-log.size` leaves.
-- `components/views/` is the pages' one model, as in Espresso: `Views` builds each page's record in `View`,
-  formatted by `Formats`, with the 24-hour charts as SVG points from `Charts` (as Espresso's), and
-  `controllers/api/v1/Dashboard` serves them: `/overview`, `/rate`, `/queries` (`?after=<seq>&limit=`),
-  `/clients`, `/clients/{address}` (percent-encoded; 404 for a client not heard from), `/hosts`,
-  `/lookup?name=&type=` (what Kona would answer, asking no one), `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config` (`components/config/ConfigSummary`,
-  each setting with its source and the dnsmasq option it replaces).
-- **Front end**, exactly as in Espresso: `controllers/Index` renders `templates/index.ftl` for every GET
+- `components/views/` is the pages' one model: `Views` builds each page's record in `View`, formatted by
+  `Formats`, with the 24-hour charts as SVG points from `Charts`, and `controllers/api/v1/Dashboard` serves
+  them: `/overview`, `/rate`, `/queries` (`?after=<seq>&limit=`), `/clients`, `/clients/{address}`
+  (percent-encoded; 404 for a client not heard from), `/hosts`, `/lookup?name=&type=` (what Kona would
+  answer, asking no one), `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config`
+  (`components/config/ConfigSummary`, each setting with its source and the dnsmasq option it replaces).
+- **Front end**: `controllers/Index` renders `templates/index.ftl` for every GET
   outside `/api/` and `/static/`; the Vue 3 + vue-router app in `src/main/webapp/vue` (Vite 8) mounts on `#app`.
   `ViteManifest` reads `static/app/manifest.json` or points at the Vite dev server. Pages: `/` (overview:
   tiles, `LiveRate.vue`, the 24-hour `DayChart.vue`, latest queries, top lists), `/queries` (live tail:
   polls `/queries?after=` every second, keeps 500 rows, pause, filter), `/clients` and `/clients/:address`
   (each client's `DayChart`, queries and top lists), `/hosts` (file stats and the lookup), `/config`,
   `/diagnostics`.
-  `LiveRate.vue` is Espresso's `LiveThroughput.vue` with three series: drawn every animation frame for a
-  clock, 2 s behind, snapped to device pixels. The frontend-maven-plugin installs Node into
-  `src/main/webapp/node`; `npm ci` needs `package-lock.json` committed.
+  `LiveRate.vue` draws three series every animation frame for a clock, 2 s behind, snapped to device
+  pixels. The frontend-maven-plugin installs Node into `src/main/webapp/node`; `npm ci` needs
+  `package-lock.json` committed.
 
 ## Gotchas
 
@@ -134,15 +132,15 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
 - Under epoll the UDP listener receives up to 16 queries per `recvmmsg` (`EpollChannelOption
   .MAX_DATAGRAM_PAYLOAD_SIZE`, 4 KB slots: recvmmsg truncates what doesn't fit a slot), and a
   `FlushConsolidationHandler` holds answers until the read (or the loop's task) completes, so a burst of
-  answers leaves in one `sendmmsg`. Socket buffers are 1 MB, as Espresso's. Upstream sockets and TCP use
-  epoll channels too. `StatusPagesEndToEndTest.usesEpollWhereItIsAvailable` checks it on Linux.
+  answers leaves in one `sendmmsg`. Socket buffers are 1 MB. Upstream sockets and TCP use epoll channels
+  too. `StatusPagesEndToEndTest.usesEpollWhereItIsAvailable` checks it on Linux.
 - Netty's datagram channels read into 2 KB by default: both UDP channels set a `FixedRecvByteBufAllocator`
   of 64 KB, or large answers are cut short (`ForwardingEndToEndTest.truncatesAnswersTooBigForTheClient`).
 - `DatagramDnsResponseEncoder` matches any `AddressedEnvelope`, so a raw `DatagramPacket` written past it
   fails a cast: `UdpFrontend.ResponseEncoder` accepts only envelopes of a `DnsResponse`.
 - Upstreams must be IP literals (Kona is the resolver), and `KonaDnsConfig` refuses an upstream that is Kona
   itself (same port on the bind address, loopback or a local interface when bound to the wildcard).
-- Deliberate differences from dnsmasq 2.80 on the Pi, measured with dig: a name in the hosts file is answered
+- Deliberate differences from dnsmasq 2.80, measured with dig: a name in the hosts file is answered
   for every type (AAAA/MX/HTTPS with no records) instead of forwarding the types it lacks, so blocked names
   never leave the house; plain names get NXDOMAIN (dnsmasq gave NOERROR) for every type; rebind protection
   covers IPv6 too, so NextDNS's `::` for blocked names is dropped like its `0.0.0.0`; and names in
@@ -156,8 +154,8 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
 - curacao-jetty12-server requires a base resource: `src/main/webapp` from the source tree, or `webapp/` on
   the classpath in the fat JAR. Don't delete `src/main/webapp`. Never inline `<script>` in `index.ftl`.
 - FreeMarker records need compatibility 2.3.35 and `Multi-Release: true` in the fat JAR (set).
-- `kona.dns.client-subnet-from`: queries from a listed forwarder (Espresso on the Pi, which sends every VPN
-  device's DNS from the Pi's address) are logged, and counted in `ClientHistory`, as from the whole
+- `kona.dns.client-subnet-from`: queries from a listed forwarder (a VPN server, say, that sends every
+  device's DNS from its own address) are logged, and counted in `ClientHistory`, as from the whole
   address in their EDNS Client Subnet option (`engine/dns/ClientSubnet`, read in `Messages.request` into
   `Request.Edns`; `Resolver.clientOf`). Only those records change: answers go to the forwarder, the allow
   list is checked against it, and the option never goes upstream (Kona's upstream OPT is its own).
@@ -167,7 +165,7 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
 
 ## Code Style
 
-Same rules as Espresso and Onyx: Checkstyle and PMD (rules from kolich-build-config via kolich-parent) run in
+Checkstyle and PMD (rules from kolich-build-config via kolich-parent) run in
 `mvn package`, and compiler warnings are errors. Notably: `final` params/locals, member fields end in `_`,
 non-exception classes are `final`, method/record parameters start on a new line, wrapped lines indent
 exactly 8 more than the statement (never deeper: extract a local instead), fields before nested types,

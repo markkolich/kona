@@ -2,7 +2,7 @@
 // The last 24 hours' queries: answered here, by upstream, and blocked, as the live chart counts
 // them, and on the overview upstream's median round trip as a dashed line on its own scale. The
 // server draws the lines (View.Day) for the chart size it names (View.Chart); this only scales
-// them to the page's width, as Espresso's TrafficChart does. size="row" draws a client's row.
+// them to the page's width. size="row" draws a client's row.
 defineProps({
   day: { type: Object, required: true },
   size: { type: String, default: '' },

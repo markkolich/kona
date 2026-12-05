@@ -33,7 +33,7 @@ const lookup = async () => {
   <p class="sub">Names in the hosts file are answered from it; a name pointed at 0.0.0.0 or :: is blocked.</p>
   <h2>Look up a name</h2>
   <form class="controls" @submit.prevent="lookup">
-    <input v-model="name" class="search" type="text" placeholder="example.com, or 10.1.168.192.in-addr.arpa" aria-label="Name" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input v-model="name" class="search" type="text" placeholder="example.com, or 10.77.168.192.in-addr.arpa" aria-label="Name" autocapitalize="off" autocorrect="off" spellcheck="false">
     <select v-model="type" aria-label="Record type"><option v-for="t in types" :key="t">{{ t }}</option></select>
     <button type="submit" class="button">Look up</button>
   </form>

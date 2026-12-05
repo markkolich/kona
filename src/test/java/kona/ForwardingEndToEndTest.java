@@ -146,7 +146,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
     @Test
     public void dropsAnswersPointingPublicNamesAtPrivateAddresses() throws Exception {
         upstream_.setBehavior(q -> {
-            final String address = q.name().startsWith("blocked") ? "0.0.0.0" : "192.168.1.200";
+            final String address = q.name().startsWith("blocked") ? "0.0.0.0" : "192.168.77.200";
             return FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
                     ImmutableList.of(FakeUpstream.ipv4(300, address)), ImmutableList.of()));
         });
@@ -181,7 +181,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         // Unless the name is in a rebind-ok domain.
         final DnsResponse allowed = udp(TestDns.query(22, "nas.rebind-ok.foobar", TestDns.A));
         try {
-            assertEquals(ImmutableList.of("192.168.1.200"), TestDns.answers(allowed));
+            assertEquals(ImmutableList.of("192.168.77.200"), TestDns.answers(allowed));
         } finally {
             allowed.release();
         }
