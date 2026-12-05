@@ -345,23 +345,28 @@ public final class Forwarder implements Resolver.Upstream {
                         }
                     })
                     .bind(0)
-                    .addListener((ChannelFuture bound) -> {
-                        if (!bound.isSuccess()) {
-                            fail("couldn't open a socket: " + bound.cause().getMessage());
-                            return;
-                        }
-                        udp_ = bound.channel();
-                        if (done_) {
-                            udp_.close();
-                            return;
-                        }
-                        for (final InetSocketAddress server : servers_) {
-                            outstanding_.add(server);
-                            stats_.get(server).sent_++;
-                            udp_.write(question_.fill(new DatagramDnsQuery(null, server, id_)));
-                        }
-                        udp_.flush();
-                    });
+                    // A channel that failed to register calls back on Netty's global executor, not
+                    // the loop: back to the loop, where the exchange's state lives.
+                    .addListener((ChannelFuture bound) -> loop_.execute(() -> bound(bound)));
+        }
+
+        private void bound(
+                final ChannelFuture bound) {
+            if (!bound.isSuccess()) {
+                fail("couldn't open a socket: " + bound.cause().getMessage());
+                return;
+            }
+            udp_ = bound.channel();
+            if (done_) {
+                udp_.close();
+                return;
+            }
+            for (final InetSocketAddress server : servers_) {
+                outstanding_.add(server);
+                stats_.get(server).sent_++;
+                udp_.write(question_.fill(new DatagramDnsQuery(null, server, id_)));
+            }
+            udp_.flush();
         }
 
         @Override
@@ -496,18 +501,23 @@ public final class Forwarder implements Resolver.Upstream {
                         }
                     })
                     .connect(server)
-                    .addListener((ChannelFuture connected) -> {
-                        if (!connected.isSuccess()) {
-                            fail("couldn't connect over TCP to " + server.getAddress().getHostAddress());
-                            return;
-                        }
-                        tcp_ = connected.channel();
-                        if (done_) {
-                            tcp_.close();
-                            return;
-                        }
-                        tcp_.writeAndFlush(question_.fill(new DefaultDnsQuery(id_)));
-                    });
+                    // As in start(): back to the loop, whichever thread calls back.
+                    .addListener((ChannelFuture connected) -> loop_.execute(() -> connected(connected, server)));
+        }
+
+        private void connected(
+                final ChannelFuture connected,
+                final InetSocketAddress server) {
+            if (!connected.isSuccess()) {
+                fail("couldn't connect over TCP to " + server.getAddress().getHostAddress());
+                return;
+            }
+            tcp_ = connected.channel();
+            if (done_) {
+                tcp_.close();
+                return;
+            }
+            tcp_.writeAndFlush(question_.fill(new DefaultDnsQuery(id_)));
         }
 
         /**
