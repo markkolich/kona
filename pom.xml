@@ -18,10 +18,11 @@
     <properties>
         <!--
             The release javac compiles for, the source level PMD analyzes, and the newest bytecode the
-            enforcer lets a shipped dependency carry. kolich-parent already defaults to 21; stated here
-            so the target is explicit.
+            enforcer lets a shipped dependency carry. kolich-parent defaults to 21; this targets 25,
+            so it also needs a JDK 25 to build (project.java-build.version).
         -->
-        <project.java-release.version>21</project.java-release.version>
+        <project.java-release.version>25</project.java-release.version>
+        <project.java-build.version>[25,)</project.java-build.version>
 
         <!--
             Overrides of versions kolich-parent manages, so that its inherited dependencyManagement

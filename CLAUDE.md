@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with this repository.
 
 ## Project Overview
 
-Kona: a DNS server for the home network, a replacement for dnsmasq. Java 21, Curacao 8.1.0 on
+Kona: a DNS server for the home network, a replacement for dnsmasq. Java 25, Curacao 8.1.0 on
 Jetty 12 (EE11), Netty 4.2 for all DNS I/O, single fat JAR. It answers names in `/etc/hosts` (the LAN's
 names and any blocklist kept there) itself, forwards everything else upstream (NextDNS, say), and serves
 a Vue control panel that shows every query live.
@@ -17,7 +17,7 @@ mvn test                          # end-to-end tests boot the full stack against
 mvn test -Dtest=ForwardingEndToEndTest
 mvn test -Dskip.installnodenpm -Dskip.npm   # backend only, no front end build
 # The suite on Linux aarch64, so it runs on epoll: macOS is always NIO.
-docker run --rm -v ~/.m2:/root/.m2 -v "$PWD":/src:ro maven:3.9-eclipse-temurin-21 bash -c \
+docker run --rm -v ~/.m2:/root/.m2 -v "$PWD":/src:ro maven:3.9-eclipse-temurin-25 bash -c \
   'mkdir /work && cd /src && tar --exclude=./src/main/webapp/node --exclude=./src/main/webapp/node_modules \
   --exclude=./target --exclude=./dist -cf - . | tar -C /work -xf - && cd /work && mvn -o test -Dskip.installnodenpm -Dskip.npm'
 java -Dconfig.file=$HOME/kona-dev.conf -jar dist/kona-0.1-runnable.jar

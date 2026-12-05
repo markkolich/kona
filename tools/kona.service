@@ -37,7 +37,7 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-# Java 21 or later, here a JDK installed under /opt/kona/java. The pages and the API are on the
+# Java 25 or later, here a JDK installed under /opt/kona/java. The pages and the API are on the
 # default port, 8080 (--port to change it). The admin API stays on localhost.
 ExecStart=/opt/kona/java/latest/bin/java -Xms32m -Xmx160m -Dconfig.file=/opt/kona/kona.conf -jar /opt/kona/latest.jar
 # As dnsmasq's unit does: point the server's own /etc/resolv.conf at Kona while it runs

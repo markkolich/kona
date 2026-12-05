@@ -50,7 +50,7 @@ forwards everything else to upstream servers (e.g., NextDNS), and shows every qu
 - **A drop-in for dnsmasq.** dnsmasq's usual DNS options have their equivalents (below), on UDP and
   TCP port 53.
 - **Fast on Linux.** Netty's native epoll transport, receiving queries in batches with `recvmmsg` and
-  sending answers with `sendmmsg`, on one thread with no locks. One runnable JAR, Java 21.
+  sending answers with `sendmmsg`, on one thread with no locks. One runnable JAR, Java 25.
 
 ## Replacing dnsmasq
 
