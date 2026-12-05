@@ -27,6 +27,8 @@
 package kona.engine.dns.upstream;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import io.netty.bootstrap.Bootstrap;
@@ -53,6 +55,9 @@ import io.netty.handler.codec.dns.DnsQuery;
 import io.netty.handler.codec.dns.DnsRecordType;
 import io.netty.handler.codec.dns.DnsSection;
 import io.netty.handler.codec.dns.TcpDnsQueryEncoder;
+import io.netty.handler.ssl.SslContext;
+import io.netty.handler.ssl.SslContextBuilder;
+import io.netty.handler.ssl.SslProvider;
 import kona.engine.dns.DnsWireException;
 import kona.engine.dns.Message;
 import kona.engine.dns.Rcodes;
@@ -60,10 +65,12 @@ import kona.engine.dns.loop.NettyLoop;
 import kona.engine.dns.resolve.Request;
 import kona.engine.dns.resolve.Resolver;
 
+import javax.net.ssl.SSLException;
 import java.net.InetSocketAddress;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -76,6 +83,11 @@ import java.util.concurrent.TimeUnit;
  * <p>Each question gets its own UDP socket, on a port the kernel picks at random, and a random
  * ID, so a forged answer has to guess both (RFC 5452); an answer must also come from a server
  * the question went to, and repeat the question. Answers are relayed as they came.
+ *
+ * <p>With a TLS name, every server is asked over TLS instead (DNS over TLS, RFC 7858), each on
+ * one connection kept open ({@link TlsConnection}), its certificate checked for that name against
+ * the JVM's trusted certificates. No question then goes out in the clear, and there's no UDP and
+ * no truncation.
  *
  * <p>Confined to the event loop.
  */
@@ -98,6 +110,8 @@ public final class Forwarder implements Resolver.Upstream {
     private final long timeoutMillis_;
     private final SecureRandom random_ = new SecureRandom();
     private final Map<InetSocketAddress, ServerStats> stats_ = Maps.newLinkedHashMap();
+    private final String tlsName_;
+    private final Map<InetSocketAddress, TlsConnection> tls_;
 
     /**
      * One server's counts since startup.
@@ -110,6 +124,8 @@ public final class Forwarder implements Resolver.Upstream {
         private long timeouts_;
         private long rejected_;
         private long tcp_;
+        private long connections_;
+        private long connectFailures_;
         private long lastMicros_ = -1L;
         private double smoothedMicros_ = -1.0;
 
@@ -119,21 +135,29 @@ public final class Forwarder implements Resolver.Upstream {
          * @param server the server
          * @param sent questions sent to it
          * @param won its answers that were used
-         * @param errors its SERVFAIL, REFUSED and other error answers
+         * @param tlsName the name its certificate must have, over TLS; null for plain DNS
+         * @param errors its SERVFAIL, REFUSED and other error answers, and over TLS, questions it
+         *     couldn't answer because the connection failed
          * @param timeouts questions it didn't answer in time
          * @param rejected answers that weren't to the question asked, or couldn't be read
          * @param tcp questions asked again over TCP for a truncated answer
+         * @param connections TLS connections set up with it
+         * @param connectFailures TLS connections to it that failed to connect or set up (a bad
+         *     certificate, say)
          * @param lastMicros its last answer's round trip, or -1
          * @param smoothedMicros its round trip, smoothed as TCP's SRTT is (1/8 new), or -1
          */
         public record Snapshot(
                 InetSocketAddress server,
+                String tlsName,
                 long sent,
                 long won,
                 long errors,
                 long timeouts,
                 long rejected,
                 long tcp,
+                long connections,
+                long connectFailures,
                 long lastMicros,
                 long smoothedMicros) {
 
@@ -145,23 +169,71 @@ public final class Forwarder implements Resolver.Upstream {
             smoothedMicros_ = smoothedMicros_ < 0 ? micros : smoothedMicros_ + (micros - smoothedMicros_) / 8.0;
         }
 
+        /* package */ void rejected() {
+            rejected_++;
+        }
+
+        /* package */ void connected() {
+            connections_++;
+        }
+
+        /* package */ void connectFailed() {
+            connectFailures_++;
+        }
+
         private Snapshot snapshot(
-                final InetSocketAddress server) {
-            return new Snapshot(server, sent_, won_, errors_, timeouts_, rejected_, tcp_, lastMicros_,
-                    Math.round(smoothedMicros_));
+                final InetSocketAddress server,
+                final String tlsName) {
+            return new Snapshot(server, tlsName, sent_, won_, errors_, timeouts_, rejected_, tcp_, connections_,
+                    connectFailures_, lastMicros_, Math.round(smoothedMicros_));
         }
 
     }
 
+    /**
+     * Asks {@code servers}, giving up after {@code timeoutMillis}.
+     *
+     * @param tlsName with a name, every server is asked over TLS, its certificate checked for that
+     *     name; null for plain DNS
+     */
     public Forwarder(
             final NettyLoop loop,
             final List<InetSocketAddress> servers,
-            final long timeoutMillis) {
+            final long timeoutMillis,
+            final String tlsName) {
         loop_ = loop;
         servers_ = ImmutableList.copyOf(servers);
         timeoutMillis_ = timeoutMillis;
+        tlsName_ = tlsName;
         for (final InetSocketAddress server : servers_) {
             stats_.put(server, new ServerStats());
+        }
+        if (tlsName == null) {
+            tls_ = ImmutableMap.of();
+        } else {
+            final SslContext sslContext = clientContext();
+            final ImmutableMap.Builder<InetSocketAddress, TlsConnection> tls = ImmutableMap.builder();
+            for (final InetSocketAddress server : servers_) {
+                tls.put(server, new TlsConnection(loop, server, tlsName, sslContext, stats_.get(server), random_));
+            }
+            tls_ = tls.build();
+        }
+    }
+
+    /**
+     * One context for every connection, so a new connection can resume an earlier TLS session. Its
+     * trust is the JVM's own (its cacerts, or {@code javax.net.ssl.trustStore}), and the server's
+     * certificate must be for the name asked for, as a browser checks a web site's.
+     */
+    private static SslContext clientContext() {
+        try {
+            return SslContextBuilder.forClient()
+                    .sslProvider(SslProvider.JDK)
+                    .protocols("TLSv1.3", "TLSv1.2")
+                    .endpointIdentificationAlgorithm("HTTPS")
+                    .build();
+        } catch (final SSLException e) {
+            throw new IllegalStateException("Couldn't set up TLS for the upstream servers", e);
         }
     }
 
@@ -169,9 +241,16 @@ public final class Forwarder implements Resolver.Upstream {
         return servers_;
     }
 
+    /**
+     * The name every server's TLS certificate must have; empty for plain DNS.
+     */
+    public Optional<String> getTlsName() {
+        return Optional.ofNullable(tlsName_);
+    }
+
     public List<ServerStats.Snapshot> stats() {
         return stats_.entrySet().stream()
-                .map(e -> e.getValue().snapshot(e.getKey()))
+                .map(e -> e.getValue().snapshot(e.getKey(), tlsName_))
                 .collect(ImmutableList.toImmutableList());
     }
 
@@ -187,7 +266,7 @@ public final class Forwarder implements Resolver.Upstream {
         new Exchange(new Question(name, type, dnsClass, recursionDesired, z, edns), callback).start();
     }
 
-    private record Question(
+    /* package */ record Question(
             String name,
             int type,
             int dnsClass,
@@ -195,7 +274,7 @@ public final class Forwarder implements Resolver.Upstream {
             int z,
             Request.Edns edns) {
 
-        private <Q extends DnsQuery> Q fill(
+        /* package */ <Q extends DnsQuery> Q fill(
                 final Q query) {
             query.setRecursionDesired(recursionDesired);
             query.setZ(z);
@@ -210,7 +289,7 @@ public final class Forwarder implements Resolver.Upstream {
             return query;
         }
 
-        private boolean isAnsweredBy(
+        /* package */ boolean isAnsweredBy(
                 final Message response,
                 final int id) {
             return response.isResponse() && response.id() == id && response.question().name().equals(name)
@@ -228,6 +307,7 @@ public final class Forwarder implements Resolver.Upstream {
         private final Callback callback_;
         private final int id_;
         private final Set<InetSocketAddress> outstanding_ = Sets.newHashSet();
+        private final List<TlsConnection.Ticket> tickets_ = Lists.newArrayList();
         private final long startNanos_ = System.nanoTime();
 
         private Channel udp_;
@@ -246,6 +326,10 @@ public final class Forwarder implements Resolver.Upstream {
 
         private void start() {
             loop_.schedule(this::timedOut, timeoutMillis_);
+            if (!tls_.isEmpty()) {
+                askOverTls();
+                return;
+            }
             final Exchange exchange = this;
             new Bootstrap()
                     .group(loop_.getLoop())
@@ -300,16 +384,82 @@ public final class Forwarder implements Resolver.Upstream {
                 askOverTcp(server);
                 return;
             }
+            accept(response, server);
+        }
+
+        /**
+         * An answer to the question from {@code server}, no longer outstanding: used, unless it's an
+         * error and another server may yet answer properly.
+         */
+        private void accept(
+                final Message response,
+                final InetSocketAddress server) {
             if (isError(response)) {
-                stats.errors_++;
+                stats_.get(server).errors_++;
                 if (!outstanding_.isEmpty()) {
-                    // Another server may yet answer properly.
                     fallback_ = response;
                     fallbackServer_ = server;
                     return;
                 }
             }
             succeed(response, server);
+        }
+
+        private void askOverTls() {
+            final long deadlineNanos = startNanos_ + TimeUnit.MILLISECONDS.toNanos(timeoutMillis_);
+            for (final InetSocketAddress server : servers_) {
+                outstanding_.add(server);
+                stats_.get(server).sent_++;
+            }
+            for (final InetSocketAddress server : servers_) {
+                if (done_) {
+                    // A server failed at once, and that was the end of it.
+                    return;
+                }
+                tickets_.add(tls_.get(server).ask(question_, new TlsAnswer(server), deadlineNanos));
+            }
+        }
+
+        /**
+         * What one server said over TLS.
+         */
+        private final class TlsAnswer implements TlsConnection.Listener {
+
+            private final InetSocketAddress server_;
+
+            private TlsAnswer(
+                    final InetSocketAddress server) {
+                server_ = server;
+            }
+
+            @Override
+            public void answered(
+                    final Message response) {
+                if (done_ || !outstanding_.remove(server_)) {
+                    return;
+                }
+                stats_.get(server_).answered(elapsedMicros());
+                // Over TLS a truncated answer is just an answer: there's nothing bigger to ask for.
+                accept(response, server_);
+            }
+
+            @Override
+            public void failed(
+                    final String reason) {
+                if (done_ || !outstanding_.remove(server_)) {
+                    return;
+                }
+                stats_.get(server_).errors_++;
+                if (!outstanding_.isEmpty()) {
+                    return;
+                }
+                if (fallback_ != null) {
+                    succeed(fallback_, fallbackServer_);
+                } else {
+                    fail(reason);
+                }
+            }
+
         }
 
         private Message read(
@@ -447,6 +597,7 @@ public final class Forwarder implements Resolver.Upstream {
             if (tcp_ != null) {
                 tcp_.close();
             }
+            tickets_.forEach(TlsConnection.Ticket::abandon);
         }
 
         private void closeUdp() {

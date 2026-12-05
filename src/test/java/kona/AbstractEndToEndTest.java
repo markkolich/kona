@@ -40,6 +40,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestInstance;
 
+import javax.net.ssl.SSLContext;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -101,6 +102,14 @@ public abstract class AbstractEndToEndTest {
     }
 
     /**
+     * With a context, the fake upstream servers speak DNS over TLS with it; null (the default) for
+     * plain DNS.
+     */
+    protected SSLContext upstreamTls() throws Exception {
+        return null;
+    }
+
+    /**
      * More config overrides, as system properties (which take precedence over the config file).
      */
     protected Map<String, String> systemProperties() {
@@ -110,8 +119,9 @@ public abstract class AbstractEndToEndTest {
     @BeforeAll
     public final void startServer() throws Exception {
         final ImmutableList.Builder<FakeUpstream> upstreams = ImmutableList.builder();
+        final SSLContext tls = upstreamTls();
         for (int i = 0; i < upstreams(); i++) {
-            upstreams.add(new FakeUpstream());
+            upstreams.add(new FakeUpstream(tls));
         }
         upstreams_ = upstreams.build();
         upstream_ = upstreams_.get(0);

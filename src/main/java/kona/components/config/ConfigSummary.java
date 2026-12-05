@@ -119,6 +119,8 @@ public final class ConfigSummary {
                 new Section("Upstream", ImmutableList.of(
                         setting("upstream.servers", "Servers, all asked at once", dns.getUpstreams().stream()
                                 .map(ConfigSummary::address).collect(Collectors.joining(", ")), "server, all-servers"),
+                        setting("upstream.tls-name", "Asked over TLS, certificates for",
+                                dns.getUpstreamTlsName().orElse("no: plain DNS"), null),
                         setting("upstream.timeout", "Gives up after", raw("upstream.timeout"), null),
                         setting("upstream.max-pending", "Questions waiting, at most",
                                 String.valueOf(dns.getUpstreamMaxPending()), "dns-forward-max"))),

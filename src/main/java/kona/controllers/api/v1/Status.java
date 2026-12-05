@@ -77,7 +77,8 @@ public final class Status extends AbstractApiController {
                 address(dns_.getUdpAddress()),
                 address(dns_.getTcpAddress()),
                 dns_.getTransport(),
-                dns_.getUpstreams().stream().map(Status::address).collect(ImmutableList.toImmutableList())));
+                dns_.getUpstreams().stream().map(Status::address).collect(ImmutableList.toImmutableList()),
+                dns_.getForwarder().getTlsName().orElse(null)));
     }
 
     /**

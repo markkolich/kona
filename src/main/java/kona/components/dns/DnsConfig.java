@@ -33,6 +33,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Everything about answering DNS, from {@code kona.dns}, {@code kona.hosts},
@@ -81,6 +82,12 @@ public interface DnsConfig {
      * The upstream servers, every one asked every question.
      */
     List<InetSocketAddress> getUpstreams();
+
+    /**
+     * With a name, every upstream is asked over TLS (DNS over TLS, RFC 7858), its certificate
+     * checked for that name, which goes as SNI too; empty for plain DNS.
+     */
+    Optional<String> getUpstreamTlsName();
 
     Duration getUpstreamTimeout();
 

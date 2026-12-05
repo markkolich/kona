@@ -1,9 +1,12 @@
 <script setup>
 import { api } from '../api.js';
 import { PAGE_REFRESH_MILLIS, usePoll } from '../poll.js';
+import { computed } from 'vue';
 import PageState from '../components/PageState.vue';
 
 const { data: view, error } = usePoll(api.diagnostics, PAGE_REFRESH_MILLIS);
+// Over TLS there's no truncation to ask again over TCP, but there are connections.
+const tls = computed(() => !!view.value && view.value.upstreams.some((u) => u.connections !== null));
 </script>
 
 <template>
@@ -13,15 +16,15 @@ const { data: view, error } = usePoll(api.diagnostics, PAGE_REFRESH_MILLIS);
     <h2>Upstream servers</h2>
     <div class="scroll">
       <table>
-        <thead><tr><th>Server</th><th class="num">Asked</th><th class="num">Answer used</th><th class="num">Errors</th><th class="num">Timeouts</th><th class="num">Rejected</th><th class="num">Over TCP</th><th class="num">Round trip</th></tr></thead>
+        <thead><tr><th>Server</th><th class="num">Asked</th><th class="num">Answer used</th><th class="num">Errors</th><th class="num">Timeouts</th><th class="num">Rejected</th><th v-if="tls" class="num">TLS connections</th><th v-else class="num">Over TCP</th><th class="num">Round trip</th></tr></thead>
         <tbody>
           <tr v-for="u in view.upstreams" :key="u.server">
-            <td><code>{{ u.server }}</code></td><td class="num">{{ u.sent }}</td><td class="num">{{ u.won }}</td><td class="num">{{ u.errors }}</td><td class="num">{{ u.timeouts }}</td><td class="num">{{ u.rejected }}</td><td class="num">{{ u.tcp }}</td><td class="num">{{ u.rtt }}</td>
+            <td><code>{{ u.server }}</code></td><td class="num">{{ u.sent }}</td><td class="num">{{ u.won }}</td><td class="num">{{ u.errors }}</td><td class="num">{{ u.timeouts }}</td><td class="num">{{ u.rejected }}</td><td v-if="tls" class="num">{{ u.connections }}</td><td v-else class="num">{{ u.tcp }}</td><td class="num">{{ u.rtt }}</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p class="note">Every question goes to every server; the first good answer is used. Rejected answers came from the wrong place or didn't match the question.</p>
+    <p class="note">Every question goes to every server; the first good answer is used. Rejected answers came from the wrong place or didn't match the question.<template v-if="tls"> Every server is asked over TLS, on one connection kept open; a failed connection (a certificate that isn't right, say) fails what was waiting on it.</template></p>
     <div class="grid">
       <div>
         <h3>Server</h3>

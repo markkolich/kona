@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -56,6 +57,20 @@ public final class KonaDnsConfigTest {
         assertEquals(ImmutableList.of(new InetSocketAddress("1.1.1.1", 53), new InetSocketAddress("1.0.0.1", 53)),
                 config.getUpstreams(), "port 53 unless given");
         assertEquals(1000, config.getCacheSize());
+    }
+
+    @Test
+    public void asksOverTlsOnPort853WithATlsName() {
+        assertTrue(config("").getUpstreamTlsName().isEmpty(), "plain DNS by default");
+        final KonaDnsConfig config = config("kona.upstream.servers = [\"192.0.2.53\", \"192.0.2.54:8853\"]\n"
+                + "kona.upstream.tls-name = \" ABC123.dns.example.com \"");
+        assertEquals(Optional.of("abc123.dns.example.com"), config.getUpstreamTlsName());
+        assertEquals(ImmutableList.of(new InetSocketAddress("192.0.2.53", 853), new InetSocketAddress("192.0.2.54",
+                8853)), config.getUpstreams(), "port 853 unless given");
+        for (final String bad : ImmutableList.of("192.0.2.53", "dns.example.com.", "dns..example.com", "localhost",
+                "dns example.com")) {
+            assertThrows(KonaException.class, () -> config("kona.upstream.tls-name = \"" + bad + "\""), bad);
+        }
     }
 
     @Test

@@ -47,6 +47,8 @@ public final class StatusResponse {
      * @param tcp the TCP listener's address
      * @param transport the socket transport, "epoll" or "nio"
      * @param upstreams the upstream servers
+     * @param upstreamTlsName the name the upstreams' TLS certificates must have, when they're asked
+     *     over TLS; null for plain DNS
      */
     public record Status(
             String version,
@@ -54,7 +56,8 @@ public final class StatusResponse {
             String udp,
             String tcp,
             String transport,
-            List<String> upstreams) {
+            List<String> upstreams,
+            String upstreamTlsName) {
 
     }
 

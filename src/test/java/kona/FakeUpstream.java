@@ -30,10 +30,17 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import com.google.common.net.InetAddresses;
 
+import javax.net.ssl.ExtendedSSLSession;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SNIHostName;
+import javax.net.ssl.SNIServerName;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -41,10 +48,13 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
@@ -52,6 +62,9 @@ import java.util.function.Function;
  * each query as {@link #setBehavior} says (which may be late, or never), and records every query it
  * gets. Answers are built byte by byte, with their names compressed to point at the question, as
  * real servers send them.
+ *
+ * <p>Made with a TLS context, its TCP port speaks DNS over TLS instead, and it records the name
+ * each connection asked for (SNI).
  */
 public final class FakeUpstream implements AutoCloseable {
 
@@ -59,6 +72,9 @@ public final class FakeUpstream implements AutoCloseable {
     private final ServerSocket tcp_;
     private final ScheduledExecutorService replies_ = Executors.newScheduledThreadPool(2);
     private final List<Query> queries_ = Lists.newCopyOnWriteArrayList();
+    private final List<String> serverNames_ = Lists.newCopyOnWriteArrayList();
+    private final AtomicInteger handshakes_ = new AtomicInteger();
+    private volatile boolean closeAfterReply_;
     private volatile Function<Query, Reply> behavior_ = q -> Reply.now(answer(q, TestDns.NOERROR, false,
             ImmutableList.of(ipv4(300, "192.0.2.1")), ImmutableList.of()));
     private volatile boolean closed_;
@@ -88,39 +104,94 @@ public final class FakeUpstream implements AutoCloseable {
     }
 
     /**
-     * What to answer: a message after {@code delayMillis}, or nothing.
+     * What to answer: a message after {@code delayMillis}, or nothing; over TCP, {@code close}
+     * closes the connection instead, without an answer.
      */
     public record Reply(
             byte[] message,
-            long delayMillis) {
+            long delayMillis,
+            boolean close) {
 
         public static Reply now(
                 final byte[] message) {
-            return new Reply(message, 0L);
+            return new Reply(message, 0L, false);
         }
 
         public static Reply later(
                 final byte[] message,
                 final long delayMillis) {
-            return new Reply(message, delayMillis);
+            return new Reply(message, delayMillis, false);
         }
 
         public static Reply none() {
-            return new Reply(null, 0L);
+            return new Reply(null, 0L, false);
+        }
+
+        public static Reply closeConnection() {
+            return new Reply(null, 0L, true);
         }
 
     }
 
     public FakeUpstream() throws IOException {
+        this(null);
+    }
+
+    /**
+     * A fake upstream server on fresh ports.
+     *
+     * @param tls with a context, TCP speaks DNS over TLS; null for plain DNS
+     */
+    public FakeUpstream(
+            final SSLContext tls) throws IOException {
         udp_ = new DatagramSocket(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
-        tcp_ = new ServerSocket();
+        tcp_ = tls == null ? new ServerSocket() : tls.getServerSocketFactory().createServerSocket();
         tcp_.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), udp_.getLocalPort()));
         start(this::serveUdp, "fake-upstream-udp");
         start(this::serveTcp, "fake-upstream-tcp");
     }
 
+    /**
+     * A TLS context serving the certificate in the PKCS12 test resource {@code keyStore}, whose
+     * password is "foobar". Built from that file alone, never from the JVM's own key store.
+     */
+    public static SSLContext tls(
+            final String keyStore) throws IOException, GeneralSecurityException {
+        final KeyStore keys = KeyStore.getInstance("PKCS12");
+        try (InputStream in = FakeUpstream.class.getResourceAsStream("/" + keyStore)) {
+            keys.load(in, "foobar".toCharArray());
+        }
+        final KeyManagerFactory keyManagers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagers.init(keys, "foobar".toCharArray());
+        final SSLContext context = SSLContext.getInstance("TLS");
+        context.init(keyManagers.getKeyManagers(), null, null);
+        return context;
+    }
+
     public String address() {
         return "127.0.0.1:" + udp_.getLocalPort();
+    }
+
+    /**
+     * The name each TLS connection asked for (SNI), in order; "" for none.
+     */
+    public List<String> serverNames() {
+        return ImmutableList.copyOf(serverNames_);
+    }
+
+    /**
+     * TLS connections set up so far.
+     */
+    public int handshakes() {
+        return handshakes_.get();
+    }
+
+    /**
+     * Whether to close each TCP connection once it has answered.
+     */
+    public void setCloseAfterReply(
+            final boolean closeAfterReply) {
+        closeAfterReply_ = closeAfterReply;
     }
 
     public void setBehavior(
@@ -142,6 +213,8 @@ public final class FakeUpstream implements AutoCloseable {
 
     public void clear() {
         queries_.clear();
+        serverNames_.clear();
+        handshakes_.set(0);
     }
 
     /**
@@ -206,6 +279,12 @@ public final class FakeUpstream implements AutoCloseable {
     private void serveConnection(
             final Socket socket) {
         try (socket) {
+            if (socket instanceof SSLSocket tls) {
+                tls.startHandshake();
+                final List<SNIServerName> names = ((ExtendedSSLSession) tls.getSession()).getRequestedServerNames();
+                serverNames_.add(names.isEmpty() ? "" : ((SNIHostName) names.get(0)).getAsciiName());
+                handshakes_.incrementAndGet();
+            }
             final DataInputStream in = new DataInputStream(socket.getInputStream());
             final DataOutputStream out = new DataOutputStream(socket.getOutputStream());
             while (true) {
@@ -214,11 +293,17 @@ public final class FakeUpstream implements AutoCloseable {
                 final Query query = parse(raw, true, (InetSocketAddress) socket.getRemoteSocketAddress());
                 queries_.add(query);
                 final Reply reply = behavior_.apply(query);
+                if (reply.close()) {
+                    return;
+                }
                 if (reply.message() != null) {
                     Thread.sleep(reply.delayMillis());
                     out.writeShort(reply.message().length);
                     out.write(reply.message());
                     out.flush();
+                    if (closeAfterReply_) {
+                        return;
+                    }
                 }
             }
         } catch (final IOException | InterruptedException e) {

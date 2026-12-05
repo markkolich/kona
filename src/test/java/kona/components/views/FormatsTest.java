@@ -45,10 +45,15 @@ public final class FormatsTest {
         assertEquals("1.5 ms", Formats.latency(1_500L));
         assertEquals("23 ms", Formats.latency(23_400L));
         assertEquals("1h 02m", Formats.duration(Duration.ofMinutes(62)));
-        assertEquals("45.90.28.117", Formats.server(new InetSocketAddress("45.90.28.117", 53)));
+        assertEquals("192.0.2.53", Formats.server(new InetSocketAddress("192.0.2.53", 53)));
         assertEquals("127.0.0.1:5353", Formats.server(new InetSocketAddress("127.0.0.1", 5353)));
         assertEquals("2001:db8::1", Formats.server(new InetSocketAddress("2001:db8::1", 53)));
         assertEquals("[2001:db8::1]:5353", Formats.server(new InetSocketAddress("2001:db8::1", 5353)));
+        assertEquals("192.0.2.53 over TLS (abc123.dns.example.com)",
+                Formats.server(new InetSocketAddress("192.0.2.53", 853), "abc123.dns.example.com"));
+        assertEquals("192.0.2.53:8853 over TLS (abc123.dns.example.com)",
+                Formats.server(new InetSocketAddress("192.0.2.53", 8853), "abc123.dns.example.com"));
+        assertEquals("192.0.2.53", Formats.server(new InetSocketAddress("192.0.2.53", 53), null));
     }
 
 }

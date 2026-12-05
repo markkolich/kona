@@ -199,7 +199,9 @@ public final class Views {
             final int type) throws Exception {
         final String normalized = Names.normalize(name.trim());
         final Resolver.Preview preview = dns_.call(() -> dns_.getResolver().preview(normalized, type));
-        final String upstreams = String.join(", ", dns_.getUpstreams().stream().map(Formats::server).toList());
+        final String tlsName = dns_.getForwarder().getTlsName().orElse(null);
+        final String upstreams = String.join(", ", dns_.getUpstreams().stream()
+                .map(server -> Formats.server(server, tlsName)).toList());
         final String detail = preview.outcome() == Outcome.FORWARDED
                 ? preview.detail() + " (" + upstreams + ")"
                 : preview.detail();
@@ -274,8 +276,11 @@ public final class Views {
             final Forwarder.ServerStats.Snapshot u) {
         final String won = Formats.count(u.won()) + " (" + Formats.share(u.won(), u.sent()) + ")";
         final String rtt = u.smoothedMicros() < 0 ? "–" : Formats.latency(u.smoothedMicros());
-        return new View.Upstream(Formats.server(u.server()), Formats.count(u.sent()), won, Formats.count(u.errors()),
-                Formats.count(u.timeouts()), Formats.count(u.rejected()), Formats.count(u.tcp()), rtt);
+        final String connections = u.tlsName() == null ? null
+                : Formats.count(u.connections()) + " (" + Formats.count(u.connectFailures()) + " failed)";
+        return new View.Upstream(Formats.server(u.server(), u.tlsName()), Formats.count(u.sent()), won,
+                Formats.count(u.errors()), Formats.count(u.timeouts()), Formats.count(u.rejected()),
+                Formats.count(u.tcp()), connections, rtt);
     }
 
     private record ClientsData(

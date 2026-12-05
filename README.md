@@ -34,6 +34,10 @@ forwards everything else to upstream servers (e.g., NextDNS), and shows every qu
 - **Any upstream, all at once.** Every question goes to each upstream server (NextDNS, Cloudflare, ...)
   at once and the first good answer wins, so one slow or failed server costs nothing; answers too big
   for UDP are asked again over TCP. Answers are cached for their TTL, counted down as they're served.
+- **Private on the way out (DNS over TLS).** With `kona.upstream.tls-name` set, every question goes to
+  the upstream servers over TLS (RFC 7858) instead of in plain DNS, so nothing on the way, your ISP
+  included, can see or change the questions and answers. Each server gets one connection, kept open
+  and reused for every question, its certificate checked for that name (also sent as SNI).
 - **What's in the house stays in the house.** Plain names, reverse lookups of private addresses, your
   local domains and the domains set aside for local use (`.local`, `.lan`, `home.arpa`,
   `resolver.arpa`, ...) are not forwarded, and upstream queries carry no client subnet.
@@ -90,6 +94,28 @@ In dev, access the admin control view at http://localhost:8080/kona/.
   and each upstream server's answers, errors and round trip.
 
 Everything is in the JSON API under `/kona/api/v1`, e.g. `curl http://localhost:8080/kona/api/v1/queries`.
+
+## Asking upstream over TLS
+
+To keep your ISP from seeing every name your house looks up, ask the upstream servers over TLS. For
+NextDNS (the configuration ID is on its setup page):
+
+```hocon
+kona.upstream {
+  servers = ["45.90.28.0", "45.90.30.0"]
+  tls-name = "abc123.dns.nextdns.io"
+}
+```
+
+The name tells NextDNS whose configuration to use, so no linked IP is needed. For Cloudflare, use
+`servers = ["1.1.1.1", "1.0.0.1"]` and `tls-name = "cloudflare-dns.com"`. The port is 853 unless a
+server gives its own. Each server's certificate is checked against the JVM's trusted certificates
+(not for revocation, which the JVM doesn't check by default), and a server that fails the check gets
+no question. The Diagnostics page shows each server's connections and how many failed.
+
+TLS needs the right time: with the clock wrong, a certificate looks expired or not yet valid. So where
+the machine gets its time from mustn't depend on looking names up through Kona: give NTP an IP
+address (for systemd-timesyncd, `NTP=` in `/etc/systemd/timesyncd.conf`).
 
 ## Running it
 

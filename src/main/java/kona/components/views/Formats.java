@@ -108,8 +108,27 @@ public final class Formats {
      */
     /* package */ static String server(
             final InetSocketAddress address) {
-        final String full = address(address);
-        return full.endsWith(":53") ? full.substring(0, full.length() - ":53".length()).replace("[", "")
+        return withoutPort(address(address), ":53");
+    }
+
+    /**
+     * What an upstream is called on the page: its address, then, over TLS, the name its
+     * certificate must have, e.g. "192.0.2.53 over TLS (abc123.dns.nextdns.io)" (without the port
+     * when it's 853).
+     *
+     * @param tlsName the name, or null for plain DNS
+     */
+    /* package */ static String server(
+            final InetSocketAddress address,
+            final String tlsName) {
+        return tlsName == null ? server(address)
+                : withoutPort(address(address), ":853") + " over TLS (" + tlsName + ")";
+    }
+
+    private static String withoutPort(
+            final String full,
+            final String port) {
+        return full.endsWith(port) ? full.substring(0, full.length() - port.length()).replace("[", "")
                 .replace("]", "") : full;
     }
 

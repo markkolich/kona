@@ -188,7 +188,10 @@
             <artifactId>netty-codec-dns</artifactId>
             <version>${netty.version}</version>
         </dependency>
-        <!-- IdleStateHandler, which closes idle TCP connections from clients. -->
+        <!--
+            IdleStateHandler, which closes idle TCP connections (clients', and DNS over TLS to
+            upstream), and SslHandler, for DNS over TLS to upstream.
+        -->
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-handler</artifactId>

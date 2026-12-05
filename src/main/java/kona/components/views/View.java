@@ -297,6 +297,17 @@ public final class View {
 
     /**
      * One upstream server's counts.
+     *
+     * @param server what it's called, e.g. "192.0.2.53 over TLS (abc123.dns.nextdns.io)"
+     * @param sent questions sent to it
+     * @param won its answers that were used, and their share
+     * @param errors its error answers, and questions it couldn't answer over a failed connection
+     * @param timeouts questions it didn't answer in time
+     * @param rejected answers that weren't to the question asked
+     * @param tcp questions asked again over TCP for a truncated answer
+     * @param connections over TLS, the connections set up with it and how many failed, e.g.
+     *     "3 (0 failed)"; null for plain DNS
+     * @param rtt its smoothed round trip, e.g. "31 ms"
      */
     public record Upstream(
             String server,
@@ -306,6 +317,7 @@ public final class View {
             String timeouts,
             String rejected,
             String tcp,
+            String connections,
             String rtt) {
 
     }

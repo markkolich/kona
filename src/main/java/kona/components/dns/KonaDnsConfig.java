@@ -29,6 +29,7 @@ package kona.components.dns;
 import com.google.common.collect.ImmutableList;
 import com.google.common.net.HostAndPort;
 import com.google.common.net.InetAddresses;
+import com.google.common.net.InternetDomainName;
 import com.typesafe.config.Config;
 import curacao.annotations.Component;
 import curacao.annotations.Injectable;
@@ -46,6 +47,7 @@ import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Reads and checks the DNS settings. Addresses must be IP literals: Kona is the resolver, so it
@@ -55,6 +57,7 @@ import java.util.Locale;
 public final class KonaDnsConfig implements DnsConfig {
 
     private static final int DNS_PORT = 53;
+    private static final int DNS_OVER_TLS_PORT = 853;
     private static final int MAX_UPSTREAMS = 8;
 
     private final InetSocketAddress bind_;
@@ -67,6 +70,7 @@ public final class KonaDnsConfig implements DnsConfig {
     private final Duration hostsTtl_;
     private final Duration hostsReloadInterval_;
     private final List<InetSocketAddress> upstreams_;
+    private final String upstreamTlsName_;
     private final Duration upstreamTimeout_;
     private final int upstreamMaxPending_;
     private final int cacheSize_;
@@ -95,7 +99,9 @@ public final class KonaDnsConfig implements DnsConfig {
         hostsFile_ = Path.of(config.getString("hosts.file"));
         hostsTtl_ = config.getDuration("hosts.ttl");
         hostsReloadInterval_ = config.getDuration("hosts.reload-interval");
-        upstreams_ = upstreams(config.getStringList("upstream.servers"), bind_);
+        upstreamTlsName_ = tlsName(config.getString("upstream.tls-name"));
+        upstreams_ = upstreams(config.getStringList("upstream.servers"), bind_,
+                upstreamTlsName_ == null ? DNS_PORT : DNS_OVER_TLS_PORT);
         upstreamTimeout_ = positive("upstream.timeout", config.getDuration("upstream.timeout"));
         upstreamMaxPending_ = atLeastOne("upstream.max-pending", config.getInt("upstream.max-pending"));
         cacheSize_ = config.getInt("cache.size");
@@ -149,13 +155,14 @@ public final class KonaDnsConfig implements DnsConfig {
      */
     /* package */ static List<InetSocketAddress> upstreams(
             final List<String> values,
-            final InetSocketAddress bind) {
+            final InetSocketAddress bind,
+            final int defaultPort) {
         if (values.isEmpty() || values.size() > MAX_UPSTREAMS) {
             throw new KonaException("'kona.upstream.servers' must list 1 to " + MAX_UPSTREAMS + " servers");
         }
         final ImmutableList.Builder<InetSocketAddress> upstreams = ImmutableList.builder();
         for (final String value : values) {
-            final InetSocketAddress upstream = socketAddress("upstream.servers", value, DNS_PORT);
+            final InetSocketAddress upstream = socketAddress("upstream.servers", value, defaultPort);
             if (isItself(upstream, bind)) {
                 throw new KonaException("'kona.upstream.servers' has " + value + ", which is Kona itself "
                         + "(kona.dns.bind): queries would go round in circles");
@@ -163,6 +170,23 @@ public final class KonaDnsConfig implements DnsConfig {
             upstreams.add(upstream);
         }
         return upstreams.build();
+    }
+
+    /**
+     * The name every upstream's TLS certificate must have, sent as SNI too; null for none (plain DNS).
+     */
+    /* package */ static String tlsName(
+            final String value) {
+        final String name = value.trim().toLowerCase(Locale.ROOT);
+        if (name.isEmpty()) {
+            return null;
+        }
+        if (InetAddresses.isInetAddress(name) || name.endsWith(".") || !InternetDomainName.isValid(name)
+                || !name.contains(".")) {
+            throw new KonaException("'kona.upstream.tls-name' must be a host name, e.g. "
+                    + "\"abc123.dns.nextdns.io\": " + value);
+        }
+        return name;
     }
 
     private static boolean isItself(
@@ -291,6 +315,11 @@ public final class KonaDnsConfig implements DnsConfig {
     @Override
     public List<InetSocketAddress> getUpstreams() {
         return upstreams_;
+    }
+
+    @Override
+    public Optional<String> getUpstreamTlsName() {
+        return Optional.ofNullable(upstreamTlsName_);
     }
 
     @Override

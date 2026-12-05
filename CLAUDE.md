@@ -74,6 +74,16 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     to every upstream at once (dnsmasq's all-servers), and the first good answer wins; SERVFAIL/REFUSED only
     if nothing better arrives before `kona.upstream.timeout`. Answers must come from a server asked, with the
     ID and question asked; anything else counts as rejected. TC → asked again over TCP of that server.
+    With `kona.upstream.tls-name` set, every server is asked over TLS instead (no UDP, no TC retry), each
+    through its `TlsConnection`: one connection kept open (closed after 30 s with nothing live), questions
+    pipelined and matched by ID and question, one connect at a time and nothing remembered of a failed
+    one (so a clock fixed by NTP heals by itself). A question that gives up keeps its ID reserved
+    ("abandoned") until its late answer arrives (dropped quietly, not rejected) or the connection closes.
+    A close mid-question re-asks it once, only if it went out on a connection that had already answered
+    and still has time. One shared JDK `SslContext`, default trust, hostname verification, the name as SNI
+    (`newHandler(alloc, name, port)`). Tests trust the fake servers through `javax.net.ssl.trustStore`
+    (`upstream-truststore.p12`), never injected trust managers: `TlsForwardingEndToEndTest`,
+    `TlsWrongNameEndToEndTest`, `TlsUntrustedEndToEndTest`.
   - `engine/dns/Message` reads upstream answers **in place**: validation, addresses, TTLs and summaries, and
     copies with a new ID, the client's spelling of the name, TTLs counted down, or truncated to header plus
     question. Upstream answers are relayed byte for byte, never re-encoded: Netty's decoder doesn't
@@ -109,6 +119,8 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
 
 ## Gotchas
 
+- DNS over TLS needs a correct clock to check certificates: if NTP resolves its servers' names through
+  Kona, a long power-off (fake-hwclock's stale time) could leave TLS, and so DNS and NTP, failing.
 - Everything arriving on port 53 is attacker controlled. `Message` checks every length and only follows
   compression pointers backwards. Datagrams that don't decode as a query (including responses, which would
   make Kona a reflector) are counted and dropped; the UDP listener is never closed over one. Queries from

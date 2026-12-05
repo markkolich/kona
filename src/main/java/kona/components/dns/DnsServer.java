@@ -146,7 +146,8 @@ public final class DnsServer implements CuracaoComponent {
         }
         try {
             hostsFile_ = read(config.getHostsFile());
-            forwarder_ = new Forwarder(loop_, config.getUpstreams(), config.getUpstreamTimeout().toMillis());
+            forwarder_ = new Forwarder(loop_, config.getUpstreams(), config.getUpstreamTimeout().toMillis(),
+                    config.getUpstreamTlsName().orElse(null));
             cache_ = new ResponseCache(config.getCacheSize(), config.getCacheMinTtl().toSeconds(),
                     config.getCacheMaxTtl().toSeconds(), config.isCacheNegative());
             log_ = new QueryLog(config.getQueryLogSize());
@@ -217,8 +218,9 @@ public final class DnsServer implements CuracaoComponent {
 
     @Override
     public void initialize() {
-        LOG.info("Answering DNS on {} (UDP) and {} (TCP), with {}; forwarding to {}", getUdpAddress(),
-                getTcpAddress(), loop_.getTransport(), config_.getUpstreams());
+        final String how = config_.getUpstreamTlsName().map(name -> " over TLS (" + name + ")").orElse(" in plain DNS");
+        LOG.info("Answering DNS on {} (UDP) and {} (TCP), with {}; forwarding to {}{}", getUdpAddress(),
+                getTcpAddress(), loop_.getTransport(), config_.getUpstreams(), how);
     }
 
     private Channel bind(
