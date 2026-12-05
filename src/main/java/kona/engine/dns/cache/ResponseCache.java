@@ -94,16 +94,6 @@ public final class ResponseCache {
     }
 
     /**
-     * Counts since startup.
-     *
-     * @param size answers held now
-     * @param capacity the most it holds
-     * @param hits questions answered from it
-     * @param misses questions that had to go upstream
-     * @param stored answers it took
-     * @param evicted answers dropped to make room before they expired
-     */
-    /**
      * A cached answer, as {@link #save} gives it for {@link #restore} after a restart.
      *
      * @param key what it answers
@@ -119,6 +109,16 @@ public final class ResponseCache {
 
     }
 
+    /**
+     * Counts since startup.
+     *
+     * @param size answers held now
+     * @param capacity the most it holds
+     * @param hits questions answered from it
+     * @param misses questions that had to go upstream
+     * @param stored answers it took
+     * @param evicted answers dropped to make room before they expired
+     */
     public record Stats(
             int size,
             int capacity,
@@ -148,7 +148,7 @@ public final class ResponseCache {
         entries_ = new LinkedHashMap<>(16, LOAD_FACTOR, true) {
             @Override
             protected boolean removeEldestEntry(
-                    final Map.Entry<Key, Entry> eldest) {
+                    final Map.Entry<Key, ResponseCache.Entry> eldest) {
                 final boolean full = size() > capacity_;
                 if (full) {
                     evicted_++;

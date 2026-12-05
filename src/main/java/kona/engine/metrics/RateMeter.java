@@ -103,12 +103,6 @@ public final class RateMeter {
     }
 
     /**
-     * Queries in the last minute, and per second over the last {@link #WINDOW_SECONDS}.
-     *
-     * @param lastMinute queries in the last 60 complete seconds
-     * @param perSecond queries per second, averaged over the last few seconds
-     */
-    /**
      * Each minute of the last 24 hours, oldest first, the minute still under way last.
      *
      * @param minuteMillis how long each entry is
@@ -127,6 +121,12 @@ public final class RateMeter {
 
     }
 
+    /**
+     * Queries in the last minute, and per second over the last {@link #WINDOW_SECONDS}.
+     *
+     * @param lastMinute queries in the last 60 complete seconds
+     * @param perSecond queries per second, averaged over the last few seconds
+     */
     public record Snapshot(
             long lastMinute,
             double perSecond) {
