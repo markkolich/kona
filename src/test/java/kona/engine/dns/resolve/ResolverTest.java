@@ -68,6 +68,7 @@ public final class ResolverTest {
     private static final InetSocketAddress FORWARDER = new InetSocketAddress("192.168.77.10", 40_000);
 
     private final List<Asked> asked_ = Lists.newArrayList();
+    private long now_ = 1_000_000L;
     private QueryLog log_;
     private ClientHistory clients_;
     private Resolver resolver_;
@@ -105,8 +106,9 @@ public final class ResolverTest {
         resolver_ = new Resolver(RULES, 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
                 ImmutableList.of(Cidr.parse("192.168.77.10/32")),
                 (name, type, dnsClass, rd, z, edns, callback) -> asked_.add(new Asked(name, type, callback)),
-                new ResponseCache(100, 0L, 86_400L, false), log_, new RateMeter(0L), clients_,
+                new ResponseCache(100, 0L, 86_400L, false, 86_400_000L, true), log_, new RateMeter(0L), clients_,
                 EtcHosts.parse("test", "192.168.77.10 foobar.home.foobar foobar\n0.0.0.0 ads.example.com\n"));
+        resolver_.setClock(() -> now_);
     }
 
     private static Request request(
@@ -131,6 +133,14 @@ public final class ResolverTest {
                 TestDns.query(1, name, TestDns.A), UPSTREAM);
         return Message.parse(FakeUpstream.answer(query, TestDns.NOERROR, false,
                 ImmutableList.of(FakeUpstream.ipv4(300, address)), ImmutableList.of()));
+    }
+
+    private static Message servfail(
+            final String name) throws Exception {
+        final FakeUpstream.Query query = new FakeUpstream.Query(name, TestDns.A, 1, false, false, false,
+                TestDns.query(1, name, TestDns.A), UPSTREAM);
+        return Message.parse(FakeUpstream.answer(query, TestDns.SERVFAIL, false, ImmutableList.of(),
+                ImmutableList.of()));
     }
 
     private Outcome lastOutcome() {
@@ -335,6 +345,160 @@ public final class ResolverTest {
         assertEquals(Outcome.FORWARDED, resolver_.preview("example.com", TestDns.A).outcome());
         assertEquals(0L, resolver_.counters().queries());
         assertTrue(asked_.isEmpty());
+    }
+
+    @Test
+    public void servesAnExpiredAnswerWhenUpstreamFailsThenAtOnceForAWhile() throws Exception {
+        resolve(request(1, "stale.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("stale.example.com", "192.0.2.20"), UPSTREAM);
+        // Expired (TTL 300 s), and upstream doesn't answer.
+        now_ += 301_000L;
+        final Captured waited = resolve(request(2, "stale.example.com", TestDns.A));
+        assertEquals(2, asked_.size(), "asked again first");
+        assertNull(waited.relayed_);
+        asked_.get(1).callback().failed("no answer from upstream in 3000 ms");
+        final Message stale = Message.parse(waited.relayed_);
+        assertEquals(2, stale.id());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.20")), stale.addresses());
+        assertEquals(ResponseCache.STALE_TTL_SECONDS, stale.minTtl().getAsLong());
+        assertEquals(Outcome.STALE, lastOutcome());
+
+        // Moments later: at once, without asking upstream again.
+        now_ += 10_000L;
+        final Captured atOnce = resolve(request(3, "stale.example.com", TestDns.A));
+        assertEquals(3, Message.parse(atOnce.relayed_).id());
+        assertEquals(Outcome.STALE, lastOutcome());
+        assertEquals(2, asked_.size());
+
+        // Once the failure is older than the recheck time, upstream is asked again, and its answer wins.
+        now_ += ResponseCache.FAILURE_RECHECK_MILLIS;
+        final Captured fresh = resolve(request(4, "stale.example.com", TestDns.A));
+        assertEquals(3, asked_.size());
+        asked_.get(2).callback().answered(upstreamAnswer("stale.example.com", "192.0.2.21"), UPSTREAM);
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.21")),
+                Message.parse(fresh.relayed_).addresses());
+        assertEquals(Outcome.FORWARDED, lastOutcome());
+    }
+
+    @Test
+    public void servesAnExpiredAnswerForServfailButServfailWithoutOne() throws Exception {
+        resolve(request(1, "flaky.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("flaky.example.com", "192.0.2.22"), UPSTREAM);
+        now_ += 301_000L;
+        final Captured kept = resolve(request(2, "flaky.example.com", TestDns.A));
+        asked_.get(1).callback().answered(servfail("flaky.example.com"), UPSTREAM);
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.22")), Message.parse(kept.relayed_).addresses());
+        assertEquals(Outcome.STALE, lastOutcome());
+
+        // Never cached: SERVFAIL is passed on as before.
+        final Captured none = resolve(request(3, "never.example.com", TestDns.A));
+        asked_.get(2).callback().answered(servfail("never.example.com"), UPSTREAM);
+        assertEquals(Rcodes.SERVFAIL, Message.parse(none.relayed_).rcode());
+        asked_.clear();
+        final Captured failed = resolve(request(4, "never.example.com", TestDns.A));
+        asked_.get(0).callback().failed("no answer from upstream in 3000 ms");
+        assertEquals(Rcodes.SERVFAIL, failed.answer_.rcode());
+        assertEquals(Outcome.FAILED, lastOutcome());
+    }
+
+    @Test
+    public void dropsAnExpiredBlockAgainWhenServingItStale() throws Exception {
+        resolve(request(1, "tracker.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("tracker.example.com", "0.0.0.0"), UPSTREAM);
+        now_ += 301_000L;
+        final Captured reply = resolve(request(2, "tracker.example.com", TestDns.A));
+        asked_.get(1).callback().failed("no answer from upstream in 3000 ms");
+        assertNull(reply.relayed_);
+        assertEquals(Rcodes.NOERROR, reply.answer_.rcode());
+        assertTrue(reply.answer_.records().isEmpty());
+        assertEquals(Outcome.BLOCKED_UPSTREAM, lastOutcome());
+    }
+
+    @Test
+    public void refreshesAnAnswerInUseBeforeItExpires() throws Exception {
+        resolve(request(1, "busy.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("busy.example.com", "192.0.2.30"), UPSTREAM);
+        now_ += 200_000L;
+        resolve(request(2, "busy.example.com", TestDns.A));
+        assertEquals(1, asked_.size(), "not yet in the last tenth of its 300 s");
+
+        now_ += 71_000L;
+        final Captured hit = resolve(request(3, "busy.example.com", TestDns.A));
+        assertEquals(Outcome.CACHED, lastOutcome());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.30")), Message.parse(hit.relayed_).addresses());
+        assertEquals(2, asked_.size(), "refreshed ahead of time");
+        assertEquals("busy.example.com", asked_.get(1).name());
+        assertEquals(1L, resolver_.counters().prefetched());
+        resolve(request(4, "busy.example.com", TestDns.A));
+        assertEquals(2, asked_.size(), "once");
+
+        asked_.get(1).callback().answered(upstreamAnswer("busy.example.com", "192.0.2.31"), UPSTREAM);
+        now_ += 60_000L;
+        final Captured refreshed = resolve(request(5, "busy.example.com", TestDns.A));
+        assertEquals(Outcome.CACHED, lastOutcome(), "past the first answer's expiry, still from the cache");
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.31")),
+                Message.parse(refreshed.relayed_).addresses());
+        assertEquals(0, resolver_.counters().pending());
+    }
+
+    @Test
+    public void clientsAskingOnceItExpiresWaitOnTheRefresh() throws Exception {
+        resolve(request(1, "slowrefresh.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("slowrefresh.example.com", "192.0.2.40"), UPSTREAM);
+        now_ += 280_000L;
+        resolve(request(2, "slowrefresh.example.com", TestDns.A));
+        assertEquals(2, asked_.size());
+        now_ += 21_000L;
+        final Captured waiting = resolve(request(3, "slowrefresh.example.com", TestDns.A));
+        assertEquals(2, asked_.size(), "joins the refresh");
+        asked_.get(1).callback().answered(upstreamAnswer("slowrefresh.example.com", "192.0.2.41"), UPSTREAM);
+        assertEquals(3, Message.parse(waiting.relayed_).id());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.41")),
+                Message.parse(waiting.relayed_).addresses());
+    }
+
+    @Test
+    public void keepsServingTheCachedAnswerWhenARefreshFailsThenServesItStale() throws Exception {
+        resolve(request(1, "keep.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("keep.example.com", "192.0.2.50"), UPSTREAM);
+
+        // A refresh that gets SERVFAIL, before the answer expires: the answer stays.
+        now_ += 271_000L;
+        resolve(request(2, "keep.example.com", TestDns.A));
+        assertEquals(2, asked_.size());
+        asked_.get(1).callback().answered(servfail("keep.example.com"), UPSTREAM);
+        now_ += 10_000L;
+        final Captured afterServfail = resolve(request(3, "keep.example.com", TestDns.A));
+        assertEquals(Outcome.CACHED, lastOutcome());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.50")),
+                Message.parse(afterServfail.relayed_).addresses());
+
+        // Once it expires it's asked for again; then a refresh of the new answer times out: it stays too.
+        now_ += 20_000L;
+        final Captured expired = resolve(request(4, "keep.example.com", TestDns.A));
+        assertEquals(3, asked_.size(), "expired: asked again");
+        asked_.get(2).callback().answered(upstreamAnswer("keep.example.com", "192.0.2.51"), UPSTREAM);
+        assertEquals(Outcome.FORWARDED, lastOutcome());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.51")),
+                Message.parse(expired.relayed_).addresses());
+        now_ += 271_000L;
+        resolve(request(5, "keep.example.com", TestDns.A));
+        assertEquals(4, asked_.size(), "refreshed ahead of time");
+        asked_.get(3).callback().failed("no answer from upstream in 3000 ms");
+        now_ += 10_000L;
+        final Captured afterTimeout = resolve(request(6, "keep.example.com", TestDns.A));
+        assertEquals(Outcome.CACHED, lastOutcome());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.51")),
+                Message.parse(afterTimeout.relayed_).addresses());
+
+        // Expired, with upstream still failing: served stale.
+        now_ += 20_000L;
+        final Captured stale = resolve(request(7, "keep.example.com", TestDns.A));
+        assertEquals(5, asked_.size());
+        asked_.get(4).callback().failed("no answer from upstream in 3000 ms");
+        assertEquals(Outcome.STALE, lastOutcome());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.51")),
+                Message.parse(stale.relayed_).addresses());
     }
 
 }

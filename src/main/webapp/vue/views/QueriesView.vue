@@ -43,6 +43,7 @@ const outcomes = [
 const matches = (q) => {
   switch (outcome.value) {
     case 'all': return true;
+    case 'cached': return q.outcome === 'cached' || q.outcome === 'stale';
     case 'blocked': return q.outcome === 'blocked' || q.outcome === 'blocked-upstream';
     case 'failed': return q.outcome === 'failed' || q.outcome === 'refused' || q.outcome === 'rebind';
     default: return q.outcome === outcome.value;

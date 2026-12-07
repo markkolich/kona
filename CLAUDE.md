@@ -91,7 +91,14 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     `Entry`. Bad lines and names are skipped and counted.
   - `engine/dns/cache/ResponseCache`: LRU of whole upstream answers keyed by name, type, class, EDNS, DO and CD;
     TTLs clamped to `min-ttl`/`max-ttl` when stored and counted down when served. Negative answers only with
-    `kona.cache.negative` and an SOA.
+    `kona.cache.negative` and an SOA. Expired answers are kept `kona.cache.stale` longer (RFC 8767, and
+    saved across restarts with a negative `remainingMillis`): `Resolver.upstreamFailed` serves one when
+    upstream times out or answers SERVFAIL/REFUSED, every TTL 30 s (`Outcome.STALE`, dropped again if it
+    was a block), and for `FAILURE_RECHECK_MILLIS` after, at once (`staleAfterFailure`). With
+    `kona.cache.prefetch`, a hit in the last tenth of an answer's life sends one refresh with no client
+    waiting (`takePrefetch`, `Resolver.prefetch`), only while under half of `max-pending` is in use; its
+    `pending_` entry has no waiters, so clients asking once the answer expires join it. The Resolver's
+    clock is `NettyLoop::now` but in `ResolverTest` (`setClock`).
   - `engine/metrics/`: `QueryLog` (ring of the last `kona.query-log.size` queries with sequence numbers, for
     the live tail), `RateMeter` (queries per second by series for the live chart, and each minute of the
     last 24 hours by series with its median upstream round trip, for the day chart), `ClientHistory` (each

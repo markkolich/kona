@@ -54,6 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 /**
@@ -63,6 +64,11 @@ import java.util.stream.Collectors;
  * relaying the first good answer, unless it points a public name at a private address (DNS
  * rebinding), which is passed on as no records. Identical questions waiting on upstream share
  * one query.
+ *
+ * <p>When upstream fails a question (no answer in time, or SERVFAIL or REFUSED) whose answer has
+ * expired from the cache but is still kept, that answer is served stale instead (RFC 8767), and
+ * for a while after, at once. A cached answer asked for near the end of its life is refreshed from
+ * upstream ahead of time, with no client waiting.
  *
  * <p>Every query is recorded in the {@link QueryLog} and the {@link RateMeter}, for the pages.
  *
@@ -74,6 +80,7 @@ public final class Resolver {
 
     private static final int CLASS_IN = 1;
     private static final int Z_AD_CD = 0x3;
+    private static final int Z_CD = 0x1;
     private static final int MAX_LOGGED_ANSWERS = 8;
 
     /**
@@ -104,11 +111,13 @@ public final class Resolver {
     private final long[] outcomes_ = new long[Outcome.values().length];
 
     private EtcHosts hosts_;
+    private LongSupplier clock_ = NettyLoop::now;
     private long udp_;
     private long tcp_;
     private long malformed_;
     private long failed_;
     private long blockedFromCache_;
+    private long prefetched_;
     // When a query that hit a bug was last logged (NettyLoop.now()), and how many have since.
     private long failureLoggedAt_ = Long.MIN_VALUE;
     private long failuresSinceLogged_;
@@ -202,6 +211,7 @@ public final class Resolver {
      * @param pending questions waiting on upstream now
      * @param blockedFromCache queries blocked upstream (or dropped as rebinding) answered from the
      *     cache: counted in {@code outcomes} as blocked upstream, but answered here
+     * @param prefetched cached answers refreshed from upstream ahead of their expiry
      */
     public record Counters(
             long udp,
@@ -210,7 +220,8 @@ public final class Resolver {
             long malformed,
             long failed,
             int pending,
-            long blockedFromCache) {
+            long blockedFromCache,
+            long prefetched) {
 
         public long queries() {
             return udp + tcp;
@@ -281,6 +292,14 @@ public final class Resolver {
     }
 
     /**
+     * The clock answers are aged by, {@link NettyLoop#now} but in tests.
+     */
+    /* package */ void setClock(
+            final LongSupplier clock) {
+        clock_ = clock;
+    }
+
+    /**
      * Whether queries from {@code address} are answered.
      */
     public boolean isAllowed(
@@ -320,7 +339,7 @@ public final class Resolver {
             final Request.Transport transport,
             final Throwable cause) {
         failed_++;
-        final long now = NettyLoop.now();
+        final long now = clock_.getAsLong();
         if (failureLoggedAt_ != Long.MIN_VALUE && now - failureLoggedAt_ < FAILURE_LOG_INTERVAL_MILLIS) {
             failuresSinceLogged_++;
             return;
@@ -378,21 +397,22 @@ public final class Resolver {
             return;
         }
 
-        final long now = NettyLoop.now();
+        final long now = clock_.getAsLong();
         final ResponseCache.Key key = key(name, request);
         final Message cached = cache_.get(key, now);
         if (cached != null) {
-            final Dropped dropped = dropped(name, cached);
-            if (dropped != null) {
-                blockedFromCache_++;
-                reply.answer(Answer.of(Rcodes.NOERROR));
-                record(request, dropped.outcome(), Rcodes.name(Rcodes.NOERROR), ImmutableList.of(), null,
-                        dropped.why() + " (cached)");
-                return;
+            answerCached(name, cached, request, reply);
+            if (!pending_.containsKey(key) && pending_.size() < maxPending_ / 2 && cache_.takePrefetch(key, now)) {
+                prefetch(name, key);
             }
-            reply.relay(forClient(cached, request));
-            record(request, Outcome.CACHED, Rcodes.name(cached.rcode()), cached.summaries(MAX_LOGGED_ANSWERS), null,
-                    null);
+            return;
+        }
+        // Upstream failed this question moments ago: its expired answer at once, rather than every
+        // client waiting out the upstream timeout again.
+        final Message stale = cache_.staleAfterFailure(key, now);
+        if (stale != null) {
+            answerStale(name, stale, request, reply, "upstream failed it in the last "
+                    + TimeUnit.MILLISECONDS.toSeconds(ResponseCache.FAILURE_RECHECK_MILLIS) + " s");
             return;
         }
 
@@ -416,26 +436,7 @@ public final class Resolver {
         final List<Waiter> waiters = Lists.newArrayList(new Waiter(request, reply));
         pending_.put(key, waiters);
         upstream_.forward(name, request.type(), request.dnsClass(), request.recursionDesired(),
-                request.z() & Z_AD_CD, request.edns(), new Upstream.Callback() {
-                    @Override
-                    public void answered(
-                            final Message response,
-                            final InetSocketAddress server) {
-                        pending_.remove(key);
-                        upstreamAnswered(name, key, response, server, waiters);
-                    }
-
-                    @Override
-                    public void failed(
-                            final String reason) {
-                        pending_.remove(key);
-                        for (final Waiter waiter : waiters) {
-                            waiter.reply().answer(Answer.of(Rcodes.SERVFAIL));
-                            record(waiter.request(), Outcome.FAILED, Rcodes.name(Rcodes.SERVFAIL), ImmutableList.of(),
-                                    null, reason);
-                        }
-                    }
-                });
+                request.z() & Z_AD_CD, request.edns(), callback(name, key, waiters));
     }
 
     /**
@@ -490,7 +491,8 @@ public final class Resolver {
         if (local.isPresent()) {
             return new Preview(local.get().outcome(), local.get().detail(), summaries(local.get().answer()));
         }
-        final long now = NettyLoop.now();
+        final long now = clock_.getAsLong();
+        boolean stale = false;
         for (final boolean edns : new boolean[] {true, false}) {
             final Message cached = cache_.peek(new ResponseCache.Key(name, type, CLASS_IN, edns, false, false), now);
             if (cached != null) {
@@ -502,14 +504,126 @@ public final class Resolver {
                         ? "for another " + cached.minTtl().getAsLong() + " s" : null,
                         cached.summaries(MAX_LOGGED_ANSWERS));
             }
+            stale |= cache_.hasStale(new ResponseCache.Key(name, type, CLASS_IN, edns, false, false), now);
         }
-        return new Preview(Outcome.FORWARDED, "not in the hosts file or the cache: asked of upstream",
-                ImmutableList.of());
+        return new Preview(Outcome.FORWARDED, stale
+                ? "expired from the cache: asked of upstream, the expired answer served if that fails"
+                : "not in the hosts file or the cache: asked of upstream", ImmutableList.of());
     }
 
     public Counters counters() {
         return new Counters(udp_, tcp_, Arrays.stream(outcomes_).boxed().collect(ImmutableList.toImmutableList()),
-                malformed_, failed_, pending_.size(), blockedFromCache_);
+                malformed_, failed_, pending_.size(), blockedFromCache_, prefetched_);
+    }
+
+    /**
+     * What becomes of a question asked of upstream, for the clients waiting on it (none, for a
+     * prefetch, unless some arrived since its answer expired).
+     */
+    private Upstream.Callback callback(
+            final String name,
+            final ResponseCache.Key key,
+            final List<Waiter> waiters) {
+        return new Upstream.Callback() {
+            @Override
+            public void answered(
+                    final Message response,
+                    final InetSocketAddress server) {
+                pending_.remove(key);
+                final int rcode = response.rcode();
+                if ((rcode == Rcodes.SERVFAIL || rcode == Rcodes.REFUSED) && cache_.hasStale(key, clock_.getAsLong())) {
+                    upstreamFailed(name, key, "upstream answered " + Rcodes.name(rcode), waiters);
+                    return;
+                }
+                upstreamAnswered(name, key, response, server, waiters);
+            }
+
+            @Override
+            public void failed(
+                    final String reason) {
+                pending_.remove(key);
+                upstreamFailed(name, key, reason, waiters);
+            }
+        };
+    }
+
+    /**
+     * Asks upstream again for an answer still cached, before it expires, with no client waiting: its
+     * answer replaces the cached one. Clients asking meanwhile get the cached answer; any asking once
+     * it has expired wait on this question, as on any other.
+     */
+    private void prefetch(
+            final String name,
+            final ResponseCache.Key key) {
+        prefetched_++;
+        final List<Waiter> waiters = Lists.newArrayList();
+        pending_.put(key, waiters);
+        upstream_.forward(name, key.type(), key.dnsClass(), true, key.checkingDisabled() ? Z_CD : 0,
+                key.edns() ? new Request.Edns(Message.MAX_UDP_PAYLOAD, key.dnssecOk(), null) : null,
+                callback(name, key, waiters));
+    }
+
+    /**
+     * Upstream gave no answer in time, or SERVFAIL or REFUSED with an expired answer kept: each
+     * client waiting gets that answer stale, or SERVFAIL without one.
+     */
+    private void upstreamFailed(
+            final String name,
+            final ResponseCache.Key key,
+            final String reason,
+            final List<Waiter> waiters) {
+        final long now = clock_.getAsLong();
+        cache_.failed(key, now);
+        final Message stale = cache_.stale(key, now);
+        for (final Waiter waiter : waiters) {
+            if (stale != null) {
+                answerStale(name, stale, waiter.request(), waiter.reply(), reason);
+            } else {
+                waiter.reply().answer(Answer.of(Rcodes.SERVFAIL));
+                record(waiter.request(), Outcome.FAILED, Rcodes.name(Rcodes.SERVFAIL), ImmutableList.of(), null,
+                        reason);
+            }
+        }
+    }
+
+    private void answerCached(
+            final String name,
+            final Message cached,
+            final Request request,
+            final Reply reply) {
+        final Dropped dropped = dropped(name, cached);
+        if (dropped != null) {
+            blockedFromCache_++;
+            reply.answer(Answer.of(Rcodes.NOERROR));
+            record(request, dropped.outcome(), Rcodes.name(Rcodes.NOERROR), ImmutableList.of(), null,
+                    dropped.why() + " (cached)");
+            return;
+        }
+        reply.relay(forClient(cached, request));
+        record(request, Outcome.CACHED, Rcodes.name(cached.rcode()), cached.summaries(MAX_LOGGED_ANSWERS), null, null);
+    }
+
+    /**
+     * An expired answer, served because upstream failed ({@code why}), dropped again if it was
+     * when it came.
+     */
+    private void answerStale(
+            final String name,
+            final Message stale,
+            final Request request,
+            final Reply reply,
+            final String why) {
+        final Dropped dropped = dropped(name, stale);
+        if (dropped != null) {
+            blockedFromCache_++;
+            reply.answer(Answer.of(Rcodes.NOERROR));
+            record(request, dropped.outcome(), Rcodes.name(Rcodes.NOERROR), ImmutableList.of(), null,
+                    dropped.why() + " (expired answer: " + why + ")");
+            return;
+        }
+        reply.relay(forClient(stale, request));
+        record(request, Outcome.STALE, Rcodes.name(stale.rcode()), stale.summaries(MAX_LOGGED_ANSWERS), null,
+                "expired answer: " + why);
     }
 
     private void upstreamAnswered(
@@ -521,7 +635,7 @@ public final class Resolver {
         final String upstream = InetAddresses.toAddrString(server.getAddress());
         // Cached as it came, even when it's dropped below: a cache hit drops it again (dropped(...)),
         // so a name upstream blocks is asked of upstream once per TTL, not every time.
-        cache_.put(key, response, NettyLoop.now());
+        cache_.put(key, response, clock_.getAsLong());
         final Dropped dropped = dropped(name, response);
         if (dropped != null) {
             for (final Waiter waiter : waiters) {
@@ -635,7 +749,7 @@ public final class Resolver {
             final String upstream,
             final String detail) {
         outcomes_[outcome.ordinal()]++;
-        final long now = NettyLoop.now();
+        final long now = clock_.getAsLong();
         final Instant at = Instant.now();
         final long micros = TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - request.startNanos());
         final String client = InetAddresses.toAddrString(clientOf(request));

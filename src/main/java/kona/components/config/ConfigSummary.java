@@ -130,7 +130,12 @@ public final class ConfigSummary {
                         setting("cache.min-ttl", "Kept at least", raw("cache.min-ttl"), "min-cache-ttl"),
                         setting("cache.max-ttl", "Kept at most", raw("cache.max-ttl"), "max-cache-ttl"),
                         setting("cache.negative", "Not-found answers cached", onOff(dns.isCacheNegative()),
-                                "no-negcache, when off"))),
+                                "no-negcache, when off"),
+                        setting("cache.stale", "Expired answers served if upstream fails, for", raw("cache.stale"),
+                                "use-stale-cache (2.90) is nearest, but serves stale first; Kona only once "
+                                        + "upstream fails"),
+                        setting("cache.prefetch", "Answers in use refreshed before they expire",
+                                onOff(dns.isCachePrefetch()), null))),
                 new Section("Kept across restarts", ImmutableList.of(
                         setting("state.dir", "Saved in", dns.getStateDir() == null ? "nowhere: off"
                                 : dns.getStateDir().toString(), null),

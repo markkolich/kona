@@ -28,6 +28,7 @@ package kona;
 
 import com.google.common.collect.ImmutableList;
 import io.netty.handler.codec.dns.DnsResponse;
+import io.netty.handler.codec.dns.DnsSection;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -68,7 +69,8 @@ public final class UpstreamFailuresEndToEndTest extends AbstractEndToEndTest {
         } finally {
             response.release();
         }
-        assertEquals(1L, upstream_.count("either.example.com"));
+        // The server that didn't answer may not have read its copy yet.
+        assertEquals(1L, upstream_.awaitCount("either.example.com", 1L));
         assertEquals(1L, second().count("either.example.com"));
     }
 
@@ -103,6 +105,27 @@ public final class UpstreamFailuresEndToEndTest extends AbstractEndToEndTest {
         // Not cached: the next one asks again.
         udp(TestDns.query(73, "silent.example.com", TestDns.A)).release();
         assertEquals(2L, upstream_.count("silent.example.com"));
+    }
+
+    @Test
+    public void servesAnExpiredAnswerWhenNoServerAnswers() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeUpstream.ipv4(1, "192.0.2.75")), ImmutableList.of())));
+        second().setBehavior(q -> FakeUpstream.Reply.none());
+        udp(TestDns.query(75, "gone.example.com", TestDns.A)).release();
+        // Its 1 s TTL runs out, and then neither server answers.
+        Thread.sleep(1_100L);
+        upstream_.setBehavior(q -> FakeUpstream.Reply.none());
+        final DnsResponse response = udp(TestDns.query(76, "gone.example.com", TestDns.A));
+        try {
+            assertEquals(TestDns.NOERROR, response.code().intValue());
+            assertEquals(ImmutableList.of("192.0.2.75"), TestDns.answers(response));
+            assertEquals(30L, response.recordAt(DnsSection.ANSWER, 0).timeToLive());
+        } finally {
+            response.release();
+        }
+        assertEquals("stale", lastQuery().path("outcome").asText());
+        assertEquals(2L, upstream_.count("gone.example.com"));
     }
 
     @Test

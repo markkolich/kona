@@ -101,6 +101,13 @@ public interface DnsConfig {
 
     boolean isCacheNegative();
 
+    /**
+     * How long past its TTL an answer is kept to be served stale; zero for never.
+     */
+    Duration getCacheStale();
+
+    boolean isCachePrefetch();
+
     Rules getRules();
 
     int getQueryLogSize();

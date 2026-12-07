@@ -59,13 +59,13 @@ public final class ResponseCacheTest {
 
     @Test
     public void keepsAnswersForTheirTtlCountingDown() throws Exception {
-        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true);
+        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true, 0L, false);
         assertTrue(cache.put(key("a.example.com"), answer("a.example.com", TestDns.NOERROR,
                 ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")), ImmutableList.of()), 0L));
         assertEquals(60L, cache.get(key("a.example.com"), 500L).minTtl().getAsLong());
         assertEquals(30L, cache.get(key("a.example.com"), 30_000L).minTtl().getAsLong());
         assertNull(cache.get(key("a.example.com"), 60_000L), "expired");
-        final ResponseCache.Stats stats = cache.stats();
+        final ResponseCache.Stats stats = cache.stats(0L);
         assertEquals(2L, stats.hits());
         assertEquals(1L, stats.misses());
         assertEquals(0, stats.size());
@@ -79,15 +79,15 @@ public final class ResponseCacheTest {
         }
         final Message big = answer("big.example.com", TestDns.NOERROR, many.build(), ImmutableList.of());
         assertTrue(big.length() > ResponseCache.MAX_CACHED_LENGTH, big.length() + " bytes");
-        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true);
+        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true, 0L, false);
         assertFalse(cache.put(key("big.example.com"), big, 0L));
         assertNull(cache.get(key("big.example.com"), 0L));
-        assertEquals(0, cache.stats().size());
+        assertEquals(0, cache.stats(0L).size());
     }
 
     @Test
     public void raisesShortTtlsAndCapsLongOnes() throws Exception {
-        final ResponseCache cache = new ResponseCache(10, 300L, 3_600L, true);
+        final ResponseCache cache = new ResponseCache(10, 300L, 3_600L, true, 0L, false);
         cache.put(key("short.example.com"), answer("short.example.com", TestDns.NOERROR,
                 ImmutableList.of(FakeUpstream.ipv4(5, "192.0.2.1")), ImmutableList.of()), 0L);
         cache.put(key("long.example.com"), answer("long.example.com", TestDns.NOERROR,
@@ -101,10 +101,10 @@ public final class ResponseCacheTest {
     public void cachesNegativeAnswersOnlyIfAskedAndOnlyWithAnSoa() throws Exception {
         final Message nxdomain = answer("missing.example.com", TestDns.NXDOMAIN, ImmutableList.of(),
                 ImmutableList.of(FakeUpstream.soa(3600, 60)));
-        final ResponseCache negative = new ResponseCache(10, 300L, 86_400L, true);
+        final ResponseCache negative = new ResponseCache(10, 300L, 86_400L, true, 0L, false);
         assertTrue(negative.put(key("missing.example.com"), nxdomain, 0L));
         assertNull(negative.get(key("missing.example.com"), 60_000L), "for the SOA's 60 s, not min-ttl");
-        final ResponseCache noNegative = new ResponseCache(10, 0L, 86_400L, false);
+        final ResponseCache noNegative = new ResponseCache(10, 0L, 86_400L, false, 0L, false);
         assertFalse(noNegative.put(key("missing.example.com"), nxdomain, 0L), "dnsmasq's no-negcache");
         assertFalse(negative.put(key("nosoa.example.com"), answer("nosoa.example.com", TestDns.NXDOMAIN,
                 ImmutableList.of(), ImmutableList.of()), 0L));
@@ -114,7 +114,7 @@ public final class ResponseCacheTest {
 
     @Test
     public void dropsTheLeastRecentlyUsedWhenFull() throws Exception {
-        final ResponseCache cache = new ResponseCache(2, 0L, 86_400L, true);
+        final ResponseCache cache = new ResponseCache(2, 0L, 86_400L, true, 0L, false);
         for (final String name : ImmutableList.of("a.example.com", "b.example.com")) {
             cache.put(key(name), answer(name, TestDns.NOERROR, ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")),
                     ImmutableList.of()), 0L);
@@ -124,15 +124,16 @@ public final class ResponseCacheTest {
                 ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")), ImmutableList.of()), 0L);
         assertNull(cache.peek(key("b.example.com"), 0L));
         assertFalse(cache.peek(key("a.example.com"), 0L) == null);
-        assertEquals(1L, cache.stats().evicted());
-        assertFalse(new ResponseCache(0, 0L, 86_400L, true).put(key("a.example.com"), answer("a.example.com",
+        assertEquals(1L, cache.stats(0L).evicted());
+        final ResponseCache none = new ResponseCache(0, 0L, 86_400L, true, 0L, false);
+        assertFalse(none.put(key("a.example.com"), answer("a.example.com",
                 TestDns.NOERROR, ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")), ImmutableList.of()), 0L),
                 "size 0 caches nothing");
     }
 
     @Test
     public void restoresWhatItSavedAgedByTheTimeDown() throws Exception {
-        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true);
+        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true, 0L, false);
         cache.put(key("short.example.com"), answer("short.example.com", TestDns.NOERROR,
                 ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")), ImmutableList.of()), 0L);
         cache.put(key("long.example.com"), answer("long.example.com", TestDns.NOERROR,
@@ -142,11 +143,96 @@ public final class ResponseCacheTest {
 
         // Back after 2 minutes down, in a new process with a new clock: the 60 s answer has
         // expired; the 600 s one is 130 s older.
-        final ResponseCache restored = new ResponseCache(10, 0L, 86_400L, true);
+        final ResponseCache restored = new ResponseCache(10, 0L, 86_400L, true, 0L, false);
         assertEquals(1, restored.restore(saved, 5_000_000L, 120_000L));
         assertNull(restored.get(key("short.example.com"), 5_000_000L));
         final Message answer = restored.get(key("long.example.com"), 5_000_000L);
         assertEquals(470L, answer.minTtl().getAsLong());
+    }
+
+    @Test
+    public void keepsExpiredAnswersToServeStaleForAsLongAsSet() throws Exception {
+        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true, 600_000L, false);
+        cache.put(key("a.example.com"), answer("a.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")), ImmutableList.of()), 0L);
+        assertNull(cache.stale(key("a.example.com"), 59_000L), "not expired: nothing stale");
+        assertNull(cache.get(key("a.example.com"), 60_000L), "expired: a miss, so upstream is asked");
+        final Message stale = cache.stale(key("a.example.com"), 120_000L);
+        assertEquals(ResponseCache.STALE_TTL_SECONDS, stale.minTtl().getAsLong());
+        assertEquals("192.0.2.1", stale.addresses().get(0).getHostAddress());
+        assertTrue(cache.hasStale(key("a.example.com"), 120_000L));
+        assertEquals(1, cache.stats(120_000L).expired());
+        assertEquals(0, cache.stats(660_000L).expired(), "past keeping, though not yet removed");
+        // Ten minutes past its expiry it's gone.
+        assertNull(cache.stale(key("a.example.com"), 660_000L));
+        assertEquals(0, cache.stats(660_000L).size());
+    }
+
+    @Test
+    public void keepsNothingExpiredWithStaleOff() throws Exception {
+        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true, 0L, false);
+        cache.put(key("a.example.com"), answer("a.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")), ImmutableList.of()), 0L);
+        assertNull(cache.stale(key("a.example.com"), 60_000L));
+        assertFalse(cache.hasStale(key("a.example.com"), 60_000L));
+    }
+
+    @Test
+    public void servesStaleAtOnceOnlyForAWhileAfterAFailure() throws Exception {
+        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true, 600_000L, false);
+        cache.put(key("a.example.com"), answer("a.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")), ImmutableList.of()), 0L);
+        assertNull(cache.staleAfterFailure(key("a.example.com"), 70_000L), "nothing has failed yet");
+        cache.failed(key("a.example.com"), 70_000L);
+        assertEquals(ResponseCache.STALE_TTL_SECONDS,
+                cache.staleAfterFailure(key("a.example.com"), 99_000L).minTtl().getAsLong());
+        assertNull(cache.staleAfterFailure(key("a.example.com"), 70_000L + ResponseCache.FAILURE_RECHECK_MILLIS),
+                "time to ask upstream again");
+        // A fresh answer starts over.
+        cache.failed(key("a.example.com"), 120_000L);
+        cache.put(key("a.example.com"), answer("a.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.2")), ImmutableList.of()), 125_000L);
+        assertNull(cache.staleAfterFailure(key("a.example.com"), 126_000L));
+    }
+
+    @Test
+    public void prefetchesOnceInTheLastTenthOfAnAnswersLife() throws Exception {
+        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true, 0L, true);
+        cache.put(key("a.example.com"), answer("a.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(100, "192.0.2.1")), ImmutableList.of()), 0L);
+        assertFalse(cache.takePrefetch(key("a.example.com"), 89_000L));
+        assertTrue(cache.takePrefetch(key("a.example.com"), 90_000L));
+        assertFalse(cache.takePrefetch(key("a.example.com"), 95_000L), "once");
+        assertFalse(cache.takePrefetch(key("a.example.com"), 100_000L), "expired");
+        assertFalse(cache.takePrefetch(key("b.example.com"), 0L), "not cached");
+        // The refreshed answer can be prefetched in its turn.
+        cache.put(key("a.example.com"), answer("a.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(100, "192.0.2.1")), ImmutableList.of()), 96_000L);
+        assertTrue(cache.takePrefetch(key("a.example.com"), 186_000L));
+
+        final ResponseCache off = new ResponseCache(10, 0L, 86_400L, true, 0L, false);
+        off.put(key("a.example.com"), answer("a.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(100, "192.0.2.1")), ImmutableList.of()), 0L);
+        assertFalse(off.takePrefetch(key("a.example.com"), 95_000L));
+    }
+
+    @Test
+    public void savesAndRestoresAnswersKeptToServeStale() throws Exception {
+        final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true, 600_000L, false);
+        cache.put(key("a.example.com"), answer("a.example.com", TestDns.NOERROR,
+                ImmutableList.of(FakeUpstream.ipv4(60, "192.0.2.1")), ImmutableList.of()), 0L);
+        final List<ResponseCache.Saved> saved = cache.save(120_000L);
+        assertEquals(1, saved.size());
+        assertEquals(-60_000L, saved.get(0).remainingMillis());
+
+        final ResponseCache restored = new ResponseCache(10, 0L, 86_400L, true, 600_000L, false);
+        assertEquals(1, restored.restore(saved, 1_000_000L, 60_000L));
+        assertNull(restored.get(key("a.example.com"), 1_000_000L));
+        assertEquals("192.0.2.1", restored.stale(key("a.example.com"), 1_000_000L).addresses().get(0)
+                .getHostAddress());
+        // Down for longer than it was still kept: gone.
+        assertEquals(0, new ResponseCache(10, 0L, 86_400L, true, 600_000L, false).restore(saved, 1_000_000L,
+                540_000L));
     }
 
 }

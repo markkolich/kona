@@ -47,6 +47,12 @@ import java.util.OptionalLong;
  * answer, or one over {@link #MAX_CACHED_LENGTH}. TTLs are raised to {@code minTtlSeconds}
  * (dnsmasq's min-cache-ttl) and capped at {@code maxTtlSeconds}.
  *
+ * <p>With {@code staleMillis}, an answer is kept that long past its expiry, to be served while
+ * upstream fails (RFC 8767's serve-stale): only after a question for it fails, every TTL
+ * {@link #STALE_TTL_SECONDS}. With {@code prefetch}, an answer asked for in the last tenth of its
+ * life is refreshed once ahead of time ({@link #takePrefetch}), so names in use rarely wait on
+ * upstream.
+ *
  * <p>Times are the event loop's monotonic milliseconds. Confined to the event loop.
  */
 public final class ResponseCache {
@@ -58,6 +64,25 @@ public final class ResponseCache {
      */
     public static final int MAX_CACHED_LENGTH = 4096;
 
+    /**
+     * The TTL of every record in a stale answer, as RFC 8767 recommends: short, so a client asks
+     * again soon, when upstream may be back.
+     */
+    public static final long STALE_TTL_SECONDS = 30L;
+
+    /**
+     * How long after a question failed its stale answer is served at once, without asking upstream
+     * again (RFC 8767's failure recheck timer): while upstream is down, a client waits out the
+     * upstream timeout for a name at most once in this long.
+     */
+    public static final long FAILURE_RECHECK_MILLIS = 30_000L;
+
+    /**
+     * An answer asked for in the last 1/{@code PREFETCH_DIVISOR} of its life is refreshed ahead
+     * of time, as unbound's prefetch does.
+     */
+    private static final long PREFETCH_DIVISOR = 10L;
+
     private static final long MILLIS_PER_SECOND = 1_000L;
     private static final float LOAD_FACTOR = 0.75f;
 
@@ -65,6 +90,8 @@ public final class ResponseCache {
     private final long minTtlSeconds_;
     private final long maxTtlSeconds_;
     private final boolean negative_;
+    private final long staleMillis_;
+    private final boolean prefetch_;
     private final Map<Key, Entry> entries_;
 
     private long hits_;
@@ -99,7 +126,8 @@ public final class ResponseCache {
      * @param key what it answers
      * @param message the answer as cached, its TTLs as they were stored
      * @param ageMillis how long it had been cached
-     * @param remainingMillis how long it had left
+     * @param remainingMillis how long it had left: negative once it has expired, kept to be served
+     *     stale
      */
     public record Saved(
             Key key,
@@ -112,15 +140,17 @@ public final class ResponseCache {
     /**
      * Counts since startup.
      *
-     * @param size answers held now
+     * @param size answers held now, expired ones kept to be served stale included
+     * @param expired of those, the expired ones still kept to be served stale
      * @param capacity the most it holds
      * @param hits questions answered from it
      * @param misses questions that had to go upstream
      * @param stored answers it took
-     * @param evicted answers dropped to make room before they expired
+     * @param evicted answers dropped to make room, before they expired or while kept to be served stale
      */
     public record Stats(
             int size,
+            int expired,
             int capacity,
             long hits,
             long misses,
@@ -129,22 +159,55 @@ public final class ResponseCache {
 
     }
 
+    /**
+     * A cached answer, and what has become of it.
+     *
+     * @param message the answer, its TTLs as stored
+     * @param storedMillis when it was stored
+     * @param expiresMillis when it expires
+     * @param failedMillis when a question for it last failed after it expired, or
+     *     {@link Long#MIN_VALUE}
+     * @param prefetched whether it has been refreshed ahead of time already
+     */
     private record Entry(
             Message message,
             long storedMillis,
-            long expiresMillis) {
+            long expiresMillis,
+            long failedMillis,
+            boolean prefetched) {
+
+        private Entry(
+                final Message message,
+                final long storedMillis,
+                final long expiresMillis) {
+            this(message, storedMillis, expiresMillis, Long.MIN_VALUE, false);
+        }
 
     }
 
+    /**
+     * A cache.
+     *
+     * @param capacity the most answers it holds; 0 for none
+     * @param minTtlSeconds answers are kept at least this long
+     * @param maxTtlSeconds and at most this long
+     * @param negative whether "not found" answers are kept
+     * @param staleMillis how long past its expiry an answer is kept to be served stale; 0 for never
+     * @param prefetch whether answers in use are refreshed ahead of their expiry
+     */
     public ResponseCache(
             final int capacity,
             final long minTtlSeconds,
             final long maxTtlSeconds,
-            final boolean negative) {
+            final boolean negative,
+            final long staleMillis,
+            final boolean prefetch) {
         capacity_ = capacity;
         minTtlSeconds_ = minTtlSeconds;
         maxTtlSeconds_ = maxTtlSeconds;
         negative_ = negative;
+        staleMillis_ = Math.max(0L, staleMillis);
+        prefetch_ = prefetch;
         entries_ = new LinkedHashMap<>(16, LOAD_FACTOR, true) {
             @Override
             protected boolean removeEldestEntry(
@@ -184,11 +247,88 @@ public final class ResponseCache {
             return null;
         }
         if (now >= entry.expiresMillis()) {
-            entries_.remove(key);
+            // Kept to be served stale, until that's over too.
+            if (now >= entry.expiresMillis() + staleMillis_) {
+                entries_.remove(key);
+            }
             return null;
         }
         final long age = (now - entry.storedMillis()) / MILLIS_PER_SECOND;
         return age == 0 ? entry.message() : entry.message().withTtls(ttl -> ttl - age);
+    }
+
+    /**
+     * The expired answer for {@code key}, if it's still kept to be served stale: every TTL
+     * {@link #STALE_TTL_SECONDS}. Null for an answer that hasn't expired, or expired too long ago.
+     */
+    public Message stale(
+            final Key key,
+            final long now) {
+        final Entry entry = staleEntry(key, now);
+        return entry == null ? null : entry.message().withTtls(ttl -> STALE_TTL_SECONDS);
+    }
+
+    /**
+     * As {@link #stale}, but only within {@link #FAILURE_RECHECK_MILLIS} of a question for it
+     * failing ({@link #failed}): an answer to give at once, without asking upstream again.
+     */
+    public Message staleAfterFailure(
+            final Key key,
+            final long now) {
+        final Entry entry = staleEntry(key, now);
+        if (entry == null || entry.failedMillis() == Long.MIN_VALUE
+                || now - entry.failedMillis() >= FAILURE_RECHECK_MILLIS) {
+            return null;
+        }
+        return entry.message().withTtls(ttl -> STALE_TTL_SECONDS);
+    }
+
+    /**
+     * Whether an expired answer for {@code key} is kept to be served stale, without counting a hit
+     * or a miss: what the lookup page shows. Like {@link #peek}, it marks the answer recently used.
+     */
+    public boolean hasStale(
+            final Key key,
+            final long now) {
+        final Entry entry = entries_.get(key);
+        return entry != null && now >= entry.expiresMillis() && now < entry.expiresMillis() + staleMillis_;
+    }
+
+    /**
+     * A question for {@code key} failed upstream: for {@link #FAILURE_RECHECK_MILLIS}, its stale
+     * answer, if it has one, is given at once ({@link #staleAfterFailure}).
+     */
+    public void failed(
+            final Key key,
+            final long now) {
+        final Entry entry = staleEntry(key, now);
+        if (entry != null) {
+            entries_.put(key, new Entry(entry.message(), entry.storedMillis(), entry.expiresMillis(), now,
+                    entry.prefetched()));
+        }
+    }
+
+    /**
+     * Whether the answer for {@code key}, just asked for, should be refreshed ahead of time: it's in
+     * the last tenth of its life and hasn't been refreshed yet. True only once per answer cached.
+     */
+    public boolean takePrefetch(
+            final Key key,
+            final long now) {
+        if (!prefetch_) {
+            return false;
+        }
+        final Entry entry = entries_.get(key);
+        if (entry == null || entry.prefetched() || now >= entry.expiresMillis()) {
+            return false;
+        }
+        final long life = entry.expiresMillis() - entry.storedMillis();
+        if (entry.expiresMillis() - now > life / PREFETCH_DIVISOR) {
+            return false;
+        }
+        entries_.put(key, new Entry(entry.message(), entry.storedMillis(), entry.expiresMillis(),
+                entry.failedMillis(), true));
+        return true;
     }
 
     /**
@@ -228,7 +368,7 @@ public final class ResponseCache {
     }
 
     /**
-     * Every answer not yet expired, least recently used first.
+     * Every answer not yet expired, or kept to be served stale, least recently used first.
      */
     public List<Saved> save(
             final long now) {
@@ -236,7 +376,7 @@ public final class ResponseCache {
         // Iterating doesn't reorder an access-ordered map; get() would.
         for (final Map.Entry<Key, Entry> e : entries_.entrySet()) {
             final Entry entry = e.getValue();
-            if (now < entry.expiresMillis()) {
+            if (now < entry.expiresMillis() + staleMillis_) {
                 saved.add(new Saved(e.getKey(), entry.message().toBytes(), now - entry.storedMillis(),
                         entry.expiresMillis() - now));
             }
@@ -246,7 +386,7 @@ public final class ResponseCache {
 
     /**
      * Puts back what {@link #save} gave, Kona having been down {@code downMillis} since: each answer
-     * that much older, and gone if it has since expired.
+     * that much older, and gone if it has since expired and is no longer kept to be served stale.
      *
      * @return how many answers were put back
      */
@@ -257,7 +397,7 @@ public final class ResponseCache {
         int restored = 0;
         for (final Saved s : saved) {
             final long remaining = s.remainingMillis() - downMillis;
-            if (remaining <= 0L || capacity_ <= 0) {
+            if (remaining <= -staleMillis_ || capacity_ <= 0) {
                 continue;
             }
             try {
@@ -275,8 +415,26 @@ public final class ResponseCache {
         entries_.clear();
     }
 
-    public Stats stats() {
-        return new Stats(entries_.size(), capacity_, hits_, misses_, stored_, evicted_);
+    public Stats stats(
+            final long now) {
+        final int expired = (int) entries_.values().stream()
+                .filter(e -> now >= e.expiresMillis() && now < e.expiresMillis() + staleMillis_)
+                .count();
+        return new Stats(entries_.size(), expired, capacity_, hits_, misses_, stored_, evicted_);
+    }
+
+    private Entry staleEntry(
+            final Key key,
+            final long now) {
+        final Entry entry = entries_.get(key);
+        if (entry == null || now < entry.expiresMillis()) {
+            return null;
+        }
+        if (now >= entry.expiresMillis() + staleMillis_) {
+            entries_.remove(key);
+            return null;
+        }
+        return entry;
     }
 
     private long clamp(

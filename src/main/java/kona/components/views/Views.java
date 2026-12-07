@@ -99,7 +99,7 @@ public final class Views {
         final long queries = counters.queries();
         // Blocks upstream made once and then served from the cache count as answered here too.
         final long here = counters.count(Outcome.HOSTS) + counters.count(Outcome.CACHED)
-                + counters.count(Outcome.LOCAL) + counters.blockedFromCache();
+                + counters.count(Outcome.STALE) + counters.count(Outcome.LOCAL) + counters.blockedFromCache();
         final long blockedHere = counters.count(Outcome.BLOCKED);
         final long blockedUpstream = counters.count(Outcome.BLOCKED_UPSTREAM);
         final List<Long> forwarded = data.events().stream()
@@ -222,7 +222,7 @@ public final class Views {
 
     public View.Diagnostics diagnostics() throws Exception {
         final DiagnosticsData data = dns_.call(() -> new DiagnosticsData(dns_.getResolver().counters(),
-                dns_.getCache().stats(), dns_.getForwarder().stats(), dns_.getTcpFrontend().getOpen(),
+                dns_.getCache().stats(NettyLoop.now()), dns_.getForwarder().stats(), dns_.getTcpFrontend().getOpen(),
                 dns_.getTcpFrontend().getRefused(), dns_.getLog().newest(), dns_.getLog().capacity()));
         final BuildVersion build = BuildVersion.getInstance();
         final String up = Formats.duration(Duration.between(dns_.getStartedAt(), Instant.now())) + ", since "
@@ -255,12 +255,14 @@ public final class Views {
         rows.add(new View.Row("Not a query (dropped)", Formats.count(counters.malformed())));
         rows.add(new View.Row("Failed on a bug (logged)", Formats.count(counters.failed())));
         rows.add(new View.Row("Waiting on upstream", String.valueOf(counters.pending())));
+        rows.add(new View.Row("Refreshed before expiry (prefetch)", Formats.count(counters.prefetched())));
 
         final ResponseCache.Stats cache = data.cache();
         final String hits = Formats.count(cache.hits()) + " (" + Formats.share(cache.hits(),
                 cache.hits() + cache.misses()) + ")";
         final List<View.Row> cacheRows = ImmutableList.of(
                 new View.Row("Answers held", Formats.count(cache.size()) + " of " + Formats.count(cache.capacity())),
+                new View.Row("Of those, expired, kept to serve stale", Formats.count(cache.expired())),
                 new View.Row("Hits", hits),
                 new View.Row("Misses", Formats.count(cache.misses())),
                 new View.Row("Stored", Formats.count(cache.stored())),

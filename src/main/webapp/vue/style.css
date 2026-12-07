@@ -108,6 +108,7 @@ footer p { margin: 0 0 4px; }
 .o-blocked, .o-blocked-upstream { border-color: var(--blocked); color: var(--blocked); }
 .o-local { border-color: var(--local); color: var(--local); }
 .o-cached { border-color: var(--cached); color: var(--cached); }
+.o-stale { border-color: var(--warn); color: var(--warn); }
 .o-forwarded { border-color: var(--upstream); color: var(--upstream); }
 .o-rebind { border-color: var(--warn); color: var(--warn); }
 .o-failed { border-color: var(--bad); color: var(--bad); background: transparent; }

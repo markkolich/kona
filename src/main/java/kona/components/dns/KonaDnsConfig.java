@@ -77,6 +77,8 @@ public final class KonaDnsConfig implements DnsConfig {
     private final Duration cacheMinTtl_;
     private final Duration cacheMaxTtl_;
     private final boolean cacheNegative_;
+    private final Duration cacheStale_;
+    private final boolean cachePrefetch_;
     private final Rules rules_;
     private final int queryLogSize_;
     private final Path stateDir_;
@@ -112,6 +114,11 @@ public final class KonaDnsConfig implements DnsConfig {
                     + "'kona.cache.max-ttl'");
         }
         cacheNegative_ = config.getBoolean("cache.negative");
+        cacheStale_ = config.getDuration("cache.stale");
+        if (cacheStale_.isNegative()) {
+            throw new KonaException("'kona.cache.stale' must be 0 or more");
+        }
+        cachePrefetch_ = config.getBoolean("cache.prefetch");
         rules_ = new Rules(
                 config.getBoolean("rules.domain-needed"),
                 config.getBoolean("rules.bogus-priv"),
@@ -350,6 +357,16 @@ public final class KonaDnsConfig implements DnsConfig {
     @Override
     public boolean isCacheNegative() {
         return cacheNegative_;
+    }
+
+    @Override
+    public Duration getCacheStale() {
+        return cacheStale_;
+    }
+
+    @Override
+    public boolean isCachePrefetch() {
+        return cachePrefetch_;
     }
 
     @Override

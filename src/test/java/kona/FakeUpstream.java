@@ -56,6 +56,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * An upstream DNS server for the tests, on UDP and TCP on the same port of 127.0.0.1: it answers
@@ -67,6 +68,12 @@ import java.util.function.Function;
  * each connection asked for (SNI).
  */
 public final class FakeUpstream implements AutoCloseable {
+
+    /**
+     * How long {@link #awaitCount} waits for queries to be read.
+     */
+    private static final long AWAIT_MILLIS = 3_000L;
+    private static final long AWAIT_POLL_MILLIS = 10L;
 
     private final DatagramSocket udp_;
     private final ServerSocket tcp_;
@@ -209,6 +216,31 @@ public final class FakeUpstream implements AutoCloseable {
     public long count(
             final String name) {
         return queries_.stream().filter(q -> q.name().equals(name)).count();
+    }
+
+    /**
+     * As {@link #count(String)}, but waits for at least {@code expected} first.
+     */
+    public long awaitCount(
+            final String name,
+            final long expected) throws InterruptedException {
+        return awaitCount(q -> q.name().equals(name), expected);
+    }
+
+    /**
+     * Queries matching {@code which}, once there are at least {@code expected} of them, or
+     * {@link #AWAIT_MILLIS} has passed: as read at that moment, so a test can assert exactly
+     * {@code expected}. This server reads each query on a thread of its own, so when Kona's answer
+     * comes from another server first, this one may not have read its copy yet.
+     */
+    public long awaitCount(
+            final Predicate<Query> which,
+            final long expected) throws InterruptedException {
+        final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(AWAIT_MILLIS);
+        while (queries_.stream().filter(which).count() < expected && System.nanoTime() < deadline) {
+            Thread.sleep(AWAIT_POLL_MILLIS);
+        }
+        return queries_.stream().filter(which).count();
     }
 
     public void clear() {

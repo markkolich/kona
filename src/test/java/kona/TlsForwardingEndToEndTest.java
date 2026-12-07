@@ -36,8 +36,7 @@ import org.junit.jupiter.api.Test;
 import javax.net.ssl.SSLContext;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -100,7 +99,7 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
     public void asksOverTlsWithTheNameAsSni() throws Exception {
         assertEquals(ImmutableList.of("192.0.2.1"), ask("tls.example.com"));
         for (final FakeUpstream upstream : upstreams_) {
-            assertEquals(1L, upstream.count("tls.example.com"));
+            assertEquals(1L, upstream.awaitCount("tls.example.com", 1L));
             assertTrue(upstream.queries().stream().allMatch(FakeUpstream.Query::tcp));
             assertTrue(upstream.serverNames().stream().allMatch(TLS_NAME::equals), upstream.serverNames()::toString);
         }
@@ -117,8 +116,9 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
         for (int i = 0; i < 5; i++) {
             assertEquals(ImmutableList.of("192.0.2.1"), ask("many-" + i + ".example.com"));
         }
+        // Only these: a warm-up question may reach the slower server after the clear.
         for (final FakeUpstream upstream : upstreams_) {
-            assertEquals(5, upstream.queries().size());
+            assertEquals(5L, upstream.awaitCount(q -> q.name().startsWith("many-"), 5L));
             assertEquals(0, upstream.handshakes(), "no new connection");
         }
     }
@@ -140,14 +140,15 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
      */
     @Test
     public void asksAgainWhenTheConnectionClosesBeforeTheAnswer() throws Exception {
+        // Only the first server answers, so the answer has to be its own, asked again. (With both
+        // answering, the other's could come first, and the question then needn't be asked again.)
+        second().setBehavior(q -> FakeUpstream.Reply.none());
         // A connection that has answered before.
         ask("used.example.com");
-        final Set<FakeUpstream> closed = ConcurrentHashMap.newKeySet();
-        for (final FakeUpstream upstream : upstreams_) {
-            upstream.setBehavior(q -> q.name().equals("dropped.example.com") && closed.add(upstream)
-                    ? FakeUpstream.Reply.closeConnection()
-                    : FakeUpstream.Reply.now(answer(q, "192.0.2.2")));
-        }
+        final AtomicBoolean closed = new AtomicBoolean();
+        upstream_.setBehavior(q -> q.name().equals("dropped.example.com") && closed.compareAndSet(false, true)
+                ? FakeUpstream.Reply.closeConnection()
+                : FakeUpstream.Reply.now(answer(q, "192.0.2.2")));
         assertEquals(ImmutableList.of("192.0.2.2"), ask("dropped.example.com"));
         assertEquals(2L, upstream_.count("dropped.example.com"));
     }

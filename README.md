@@ -34,6 +34,11 @@ forwards everything else to upstream servers (e.g., NextDNS), and shows every qu
 - **Any upstream, all at once.** Every question goes to each upstream server (NextDNS, Cloudflare, ...)
   at once and the first good answer wins, so one slow or failed server costs nothing; answers too big
   for UDP are asked again over TCP. Answers are cached for their TTL, counted down as they're served.
+- **Keeps answering when upstream doesn't.** An answer is kept for a day past its TTL (`kona.cache.stale`),
+  and if upstream then fails the question (no answer in time, SERVFAIL or REFUSED), Kona serves the
+  expired answer with a 30 s TTL instead of failing (RFC 8767's "serve stale"), and for 30 s after
+  without waiting on upstream again. Answers in use are refreshed before they expire
+  (`kona.cache.prefetch`), so popular names rarely wait on upstream at all.
 - **Private on the way out (DNS over TLS).** With `kona.upstream.tls-name` set, every question goes to
   the upstream servers over TLS (RFC 7858) instead of in plain DNS, so nothing on the way, your ISP
   included, can see or change the questions and answers. Each server gets one connection, kept open
@@ -62,6 +67,7 @@ It replaces dnsmasq's DNS, option for option:
 | `/etc/hosts`, `local-ttl=7200` | `kona.hosts.file`, `kona.hosts.ttl = 2h`; re-read within seconds of a change, no SIGHUP |
 | `server=...`, `no-resolv`, `all-servers` | `kona.upstream.servers`: every server asked at once, the first good answer used |
 | `cache-size`, `min-cache-ttl`, `no-negcache` | `kona.cache.size`, `min-ttl`, `negative = false` (to cache "not found" answers: `negative = true`) |
+| `use-stale-cache` (2.90) | `kona.cache.stale = 1d`, the nearest: dnsmasq serves stale first and refreshes behind it; Kona serves stale only once upstream fails |
 | `domain-needed`, `bogus-priv` | `kona.rules.domain-needed`, `bogus-priv` (on by default) |
 | `local=/foobar.local/` | `kona.rules.local-domains = ["foobar.local"]` |
 | `stop-dns-rebind`, `rebind-localhost-ok`, `rebind-domain-ok` | `kona.rules.rebind-protection`, `rebind-localhost-ok`, `rebind-ok-domains` |
