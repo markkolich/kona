@@ -41,6 +41,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.BindException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -74,6 +75,11 @@ public final class FakeUpstream implements AutoCloseable {
      */
     private static final long AWAIT_MILLIS = 3_000L;
     private static final long AWAIT_POLL_MILLIS = 10L;
+
+    /**
+     * How many ports to try for one free on both UDP and TCP.
+     */
+    private static final int BIND_ATTEMPTS = 20;
 
     private final DatagramSocket udp_;
     private final ServerSocket tcp_;
@@ -140,6 +146,18 @@ public final class FakeUpstream implements AutoCloseable {
 
     }
 
+    /**
+     * A UDP socket and a TCP listener on the same port.
+     *
+     * @param udp the UDP socket
+     * @param tcp the TCP listener
+     */
+    private record Sockets(
+            DatagramSocket udp,
+            ServerSocket tcp) {
+
+    }
+
     public FakeUpstream() throws IOException {
         this(null);
     }
@@ -151,11 +169,44 @@ public final class FakeUpstream implements AutoCloseable {
      */
     public FakeUpstream(
             final SSLContext tls) throws IOException {
-        udp_ = new DatagramSocket(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
-        tcp_ = tls == null ? new ServerSocket() : tls.getServerSocketFactory().createServerSocket();
-        tcp_.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), udp_.getLocalPort()));
+        final Sockets sockets = bind(tls);
+        udp_ = sockets.udp();
+        tcp_ = sockets.tcp();
         start(this::serveUdp, "fake-upstream-udp");
         start(this::serveTcp, "fake-upstream-tcp");
+    }
+
+    /**
+     * A free UDP port, and a TCP listener on the same port number. The system picks the UDP port,
+     * and the TCP port of that number may be taken by another socket: then both are closed and
+     * another port tried, up to {@link #BIND_ATTEMPTS} times.
+     */
+    private static Sockets bind(
+            final SSLContext tls) throws IOException {
+        BindException taken = null;
+        for (int attempt = 0; attempt < BIND_ATTEMPTS; attempt++) {
+            final DatagramSocket udp = new DatagramSocket(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+            final ServerSocket tcp;
+            try {
+                tcp = tls == null ? new ServerSocket() : tls.getServerSocketFactory().createServerSocket();
+            } catch (final IOException e) {
+                udp.close();
+                throw e;
+            }
+            try {
+                tcp.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), udp.getLocalPort()));
+                return new Sockets(udp, tcp);
+            } catch (final BindException e) {
+                tcp.close();
+                udp.close();
+                taken = e;
+            } catch (final IOException e) {
+                tcp.close();
+                udp.close();
+                throw e;
+            }
+        }
+        throw taken;
     }
 
     /**
