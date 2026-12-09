@@ -54,10 +54,10 @@ public enum Outcome {
     CACHED("cached", "cached", Series.HERE),
 
     /**
-     * From the cache, expired: upstream failed the question, so its last answer was served stale
-     * (RFC 8767).
+     * From the cache, expired (RFC 8767): upstream failed the question, so its last answer was
+     * served stale; or, with the cache's serve-expired, served at once while it's refreshed.
      */
-    STALE("stale", "stale (upstream failed)", Series.HERE),
+    STALE("stale", "stale", Series.HERE),
 
     /**
      * Upstream's answer.

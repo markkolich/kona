@@ -111,7 +111,10 @@ public final class RateMeterTest {
         final RateMeter before = new RateMeter(0L);
         before.add(1_000L, Outcome.FORWARDED);
         before.upstreamLatency(1_000L, 25_000L);
+        before.answered(1_000L, false);
         before.add(61_000L, Outcome.HOSTS);
+        before.answered(61_000L, true);
+        before.answered(62_000L, true);
         final RateMeter.Day saved = before.day(90_000L);
 
         // A new process, its clock elsewhere, 3 minutes later by the wall clock.
@@ -123,6 +126,49 @@ public final class RateMeterTest {
         assertEquals(25_000L, day.upstreamMicros().get(last - 4));
         assertEquals(1L, day.here().get(last - 3));
         assertEquals(0L, day.here().get(last));
+        assertEquals(1L, day.fromUpstream().get(last - 4));
+        assertEquals(2L, day.fromCache().get(last - 3));
+        assertEquals(0L, day.fromCache().get(last));
+        assertEquals(1L, day.fromHosts().get(last - 3));
+    }
+
+    @Test
+    public void restoresWhatAnOlderKonaSavedWithoutTheCacheCounts() {
+        final RateMeter before = new RateMeter(0L);
+        before.add(1_000L, Outcome.FORWARDED);
+        before.upstreamLatency(1_000L, 25_000L);
+        final RateMeter.Day saved = before.day(90_000L);
+        final RateMeter.Day older = new RateMeter.Day(saved.minuteMillis(), saved.here(), saved.upstream(),
+                saved.blocked(), saved.upstreamMicros(), List.of(), List.of(), List.of());
+        final RateMeter after = new RateMeter(7_000_000L);
+        after.restore(older, 7_000_000L, 0L);
+        final RateMeter.Day day = after.day(7_000_000L);
+        assertEquals(1L, day.upstream().get(RateMeter.DAY_MINUTES - 2), "the rest is still put back");
+        assertEquals(25_000L, day.upstreamMicros().get(RateMeter.DAY_MINUTES - 2));
+        assertTrue(day.fromCache().stream().allMatch(c -> c == 0L));
+        assertTrue(day.fromHosts().stream().allMatch(c -> c == 0L));
+    }
+
+    @Test
+    public void countsWhatTheCacheAndTheHostsFileAnsweredEachMinuteAndForgetsIt() {
+        final RateMeter meter = new RateMeter(0L);
+        meter.answered(1_000L, true);
+        meter.answered(2_000L, true);
+        meter.answered(3_000L, false);
+        meter.add(4_000L, Outcome.HOSTS);
+        meter.add(5_000L, Outcome.BLOCKED);
+        meter.add(6_000L, Outcome.LOCAL);
+        meter.answered(61_000L, false);
+        final RateMeter.Day day = meter.day(61_000L);
+        final int last = RateMeter.DAY_MINUTES - 1;
+        assertEquals(2L, day.fromCache().get(last - 1));
+        assertEquals(1L, day.fromUpstream().get(last - 1));
+        assertEquals(1L, day.fromUpstream().get(last));
+        assertEquals(1L, day.fromHosts().get(last - 1), "only what the hosts file answered, not blocked");
+        assertEquals(RateMeter.DAY_MINUTES, day.fromCache().size());
+        final RateMeter.Day dayLater = meter.day(61_000L + RateMeter.DAY_MINUTES * RateMeter.MINUTE_MILLIS);
+        assertTrue(dayLater.fromCache().stream().allMatch(c -> c == 0L), "a day later, gone");
+        assertTrue(dayLater.fromHosts().stream().allMatch(c -> c == 0L));
     }
 
     @Test

@@ -38,6 +38,8 @@ import java.util.Locale;
  */
 public final class Formats {
 
+    private static final int DNS_PORT = 53;
+    private static final int DNS_OVER_TLS_PORT = 853;
     private static final double MICROS_PER_MILLI = 1_000.0;
     private static final double ONE_DECIMAL_BELOW_MILLIS = 10.0;
     private static final double PERCENT = 100.0;
@@ -123,6 +125,17 @@ public final class Formats {
             final String tlsName) {
         return tlsName == null ? server(address)
                 : withoutPort(address(address), ":853") + " over TLS (" + tlsName + ")";
+    }
+
+    /**
+     * An upstream server's address, without its port when that's DNS's (53) or DNS over TLS's
+     * (853), e.g. "192.0.2.53", "2001:db8::53".
+     */
+    /* package */ static String upstream(
+            final InetSocketAddress address) {
+        final int port = address.getPort();
+        return port == DNS_PORT || port == DNS_OVER_TLS_PORT ? withoutPort(address(address), ":" + port)
+                : address(address);
     }
 
     private static String withoutPort(

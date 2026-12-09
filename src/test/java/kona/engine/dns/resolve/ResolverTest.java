@@ -48,6 +48,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -71,11 +72,13 @@ public final class ResolverTest {
     private long now_ = 1_000_000L;
     private QueryLog log_;
     private ClientHistory clients_;
+    private RateMeter rate_;
     private Resolver resolver_;
 
     private record Asked(
             String name,
             int type,
+            Request.Edns edns,
             Resolver.Upstream.Callback callback) {
 
     }
@@ -101,14 +104,24 @@ public final class ResolverTest {
 
     @BeforeEach
     public void setUp() {
+        resolver_ = resolver(false);
+    }
+
+    /**
+     * A resolver whose cache serves expired answers at once, or only once upstream fails.
+     */
+    private Resolver resolver(
+            final boolean serveExpired) {
         log_ = new QueryLog(100);
         clients_ = new ClientHistory();
-        resolver_ = new Resolver(RULES, 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
+        rate_ = new RateMeter(0L);
+        final Resolver resolver = new Resolver(RULES, 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
                 ImmutableList.of(Cidr.parse("192.168.77.10/32")),
-                (name, type, dnsClass, rd, z, edns, callback) -> asked_.add(new Asked(name, type, callback)),
-                new ResponseCache(100, 0L, 86_400L, false, 0L, 0L, 86_400_000L, true), log_, new RateMeter(0L),
+                (name, type, dnsClass, rd, z, edns, callback) -> asked_.add(new Asked(name, type, edns, callback)),
+                new ResponseCache(100, 0L, 86_400L, false, 0L, 0L, 86_400_000L, serveExpired, true), log_, rate_,
                 clients_, EtcHosts.parse("test", "192.168.77.10 foobar.home.foobar foobar\n0.0.0.0 ads.example.com\n"));
-        resolver_.setClock(() -> now_);
+        resolver.setClock(() -> now_);
+        return resolver;
     }
 
     private static Request request(
@@ -126,13 +139,42 @@ public final class ResolverTest {
         return reply;
     }
 
+    private static Request ednsRequest(
+            final int id,
+            final String name,
+            final boolean dnssecOk) {
+        return new Request(LAN_CLIENT, Request.Transport.UDP, id, 0, 1, name, TestDns.A, 1, true, 0,
+                new Request.Edns(4096, dnssecOk, null), System.nanoTime());
+    }
+
     private static Message upstreamAnswer(
             final String name,
             final String address) throws Exception {
-        final FakeUpstream.Query query = new FakeUpstream.Query(name, TestDns.A, 1, false, false, false,
+        return upstreamAnswer(name, address, false);
+    }
+
+    /**
+     * Upstream's answer, with an OPT record of its own if {@code edns}, as one asked with EDNS has.
+     */
+    private static Message upstreamAnswer(
+            final String name,
+            final String address,
+            final boolean edns) throws Exception {
+        final FakeUpstream.Query query = new FakeUpstream.Query(name, TestDns.A, 1, false, edns, false,
                 TestDns.query(1, name, TestDns.A), UPSTREAM);
         return Message.parse(FakeUpstream.answer(query, TestDns.NOERROR, false,
                 ImmutableList.of(FakeUpstream.ipv4(300, address)), ImmutableList.of()));
+    }
+
+    /**
+     * The OPT record in what was relayed, or null.
+     */
+    private static Message.Record opt(
+            final Captured reply) throws Exception {
+        return Message.parse(reply.relayed_).records().stream()
+                .filter(r -> r.type() == TestDns.OPT)
+                .findFirst()
+                .orElse(null);
     }
 
     private static Message servfail(
@@ -499,6 +541,91 @@ public final class ResolverTest {
         assertEquals(Outcome.STALE, lastOutcome());
         assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.51")),
                 Message.parse(stale.relayed_).addresses());
+    }
+
+    @Test
+    public void asksWithEdnsAndCachesOneCopyForClientsWithEdnsAndWithout() throws Exception {
+        final Captured plain = resolve(request(1, "shared.example.com", TestDns.A));
+        assertEquals(1, asked_.size());
+        assertNotNull(asked_.get(0).edns(), "upstream is asked with EDNS though the client sent none");
+        assertFalse(asked_.get(0).edns().dnssecOk());
+        asked_.get(0).callback().answered(upstreamAnswer("shared.example.com", "192.0.2.5", true), UPSTREAM);
+        assertNull(opt(plain), "no OPT record for a client that sent none");
+
+        final Captured edns = resolve(ednsRequest(2, "shared.example.com", false));
+        assertEquals(Outcome.CACHED, lastOutcome());
+        assertEquals(1, asked_.size(), "the same copy");
+        final Message.Record opt = opt(edns);
+        assertNotNull(opt, "Kona's own OPT record");
+        assertEquals(Message.MAX_UDP_PAYLOAD, opt.dnsClass());
+        assertEquals(0L, opt.ttl(), "no DO bit, none asked for");
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.5")),
+                Message.parse(edns.relayed_).addresses());
+        assertNull(opt(resolve(request(3, "shared.example.com", TestDns.A))));
+
+        // DNSSEC records are another answer, asked for with the DO bit, which the OPT record echoes.
+        final Captured dnssec = resolve(ednsRequest(4, "shared.example.com", true));
+        assertEquals(2, asked_.size());
+        assertTrue(asked_.get(1).edns().dnssecOk());
+        asked_.get(1).callback().answered(upstreamAnswer("shared.example.com", "192.0.2.5", true), UPSTREAM);
+        assertEquals(0x8000L, opt(dnssec).ttl());
+    }
+
+    @Test
+    public void servesAnExpiredAnswerAtOnceAndRefreshesItBehind() throws Exception {
+        resolver_ = resolver(true);
+        resolve(request(1, "old.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("old.example.com", "192.0.2.60"), UPSTREAM);
+        now_ += 301_000L;
+
+        final Captured expired = resolve(request(2, "old.example.com", TestDns.A));
+        assertEquals(Outcome.STALE, lastOutcome());
+        assertEquals("served at once, refreshing from upstream",
+                log_.all().get(log_.all().size() - 1).detail().replace("expired answer: ", ""));
+        final Message served = Message.parse(expired.relayed_);
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.60")), served.addresses());
+        assertEquals(ResponseCache.STALE_TTL_SECONDS, served.minTtl().getAsLong());
+        assertEquals(2, asked_.size(), "asked again behind it");
+
+        // Asked again meanwhile: served at once too, without asking twice.
+        resolve(request(3, "old.example.com", TestDns.A));
+        assertEquals(Outcome.STALE, lastOutcome());
+        assertEquals(2, asked_.size());
+        assertEquals(Outcome.STALE, resolver_.preview("old.example.com", TestDns.A).outcome());
+
+        asked_.get(1).callback().answered(upstreamAnswer("old.example.com", "192.0.2.61"), UPSTREAM);
+        final Captured fresh = resolve(request(4, "old.example.com", TestDns.A));
+        assertEquals(Outcome.CACHED, lastOutcome());
+        assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.61")),
+                Message.parse(fresh.relayed_).addresses());
+        assertEquals(1L, resolver_.counters().expiredRefreshed());
+        assertEquals(Outcome.CACHED, resolver_.preview("old.example.com", TestDns.A).outcome(), "fresh again");
+    }
+
+    @Test
+    public void asksUpstreamForAnExpiredAnswerWithoutServeExpired() throws Exception {
+        resolve(request(1, "old.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("old.example.com", "192.0.2.60"), UPSTREAM);
+        now_ += 301_000L;
+        final Captured waiting = resolve(request(2, "old.example.com", TestDns.A));
+        assertNull(waiting.relayed_, "waits on upstream");
+        assertEquals(2, asked_.size());
+        assertEquals(Outcome.FORWARDED, resolver_.preview("old.example.com", TestDns.A).outcome());
+    }
+
+    @Test
+    public void countsQueriesAnsweredFromTheCacheByUpstreamAndFromTheHostsFile() throws Exception {
+        resolve(request(1, "counted.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("counted.example.com", "192.0.2.70"), UPSTREAM);
+        resolve(request(2, "counted.example.com", TestDns.A));
+        resolve(request(3, "counted.example.com", TestDns.A));
+        resolve(request(4, "foobar.home.foobar", TestDns.A));
+        // Blocked in the hosts file: none of them.
+        resolve(request(5, "ads.example.com", TestDns.A));
+        final RateMeter.Day day = rate_.day(now_);
+        assertEquals(2L, day.fromCache().get(RateMeter.DAY_MINUTES - 1));
+        assertEquals(1L, day.fromUpstream().get(RateMeter.DAY_MINUTES - 1));
+        assertEquals(1L, day.fromHosts().get(RateMeter.DAY_MINUTES - 1));
     }
 
 }

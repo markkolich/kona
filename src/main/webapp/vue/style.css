@@ -3,8 +3,8 @@
  * colors (--here, --upstream, --blocked) are shared by its lines and the text that names them
  * (.here-key, ...); each outcome has its pill color (.o-hosts, ...).
  */
-:root { --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --panel: #f5f5f7; --line: #d2d2d7; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e; --accent: #0a66d8; --here: #0a66d8; --upstream: #c2410c; --blocked: #cf222e; --hosts: #0e7c86; --local: #8250df; --cached: #1a7f37; --latency: #8250df; }
-@media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --bg: #1c1c1e; --panel: #2c2c2e; --line: #3a3a3c; --ok: #3fb950; --warn: #d29922; --bad: #ff7b72; --accent: #58a6ff; --here: #58a6ff; --upstream: #f0883e; --blocked: #ff7b72; --hosts: #39c5cf; --local: #bc8cff; --cached: #3fb950; --latency: #bc8cff; } }
+:root { --fg: #1d1d1f; --muted: #6e6e73; --bg: #fff; --panel: #f5f5f7; --line: #d2d2d7; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e; --accent: #0a66d8; --here: #0a66d8; --upstream: #c2410c; --blocked: #cf222e; --hosts: #0e7c86; --local: #8250df; --cached: #1a7f37; --latency: #8250df; --server-0: #6639ba; --server-1: #bf3989; --server-2: #9a6700; --server-3: #6e6e73; }
+@media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --bg: #1c1c1e; --panel: #2c2c2e; --line: #3a3a3c; --ok: #3fb950; --warn: #d29922; --bad: #ff7b72; --accent: #58a6ff; --here: #58a6ff; --upstream: #f0883e; --blocked: #ff7b72; --hosts: #39c5cf; --local: #bc8cff; --cached: #3fb950; --latency: #bc8cff; --server-0: #a371f7; --server-1: #db61a2; --server-2: #d29922; --server-3: #a1a1a6; } }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
 header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
@@ -83,6 +83,18 @@ footer p { margin: 0 0 4px; }
 .chart.row { height: 36px; }
 .chart path.latency { fill: none; stroke: var(--latency); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .latency-key { color: var(--latency); }
+/* The overview's cache and hosts file shares (CacheChart.vue) and upstream servers' response times (UpstreamChart.vue). */
+.chart line.grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.chart path.share { fill: none; stroke: var(--cached); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.cached-key { color: var(--cached); }
+.chart path.share.hosts { stroke: var(--hosts); }
+.hosts-key { color: var(--hosts); }
+.chart path.server { fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.chart path.failures { fill: none; stroke-width: 4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.chart .server-0 { stroke: var(--server-0); } .server-0-key { color: var(--server-0); }
+.chart .server-1 { stroke: var(--server-1); } .server-1-key { color: var(--server-1); }
+.chart .server-2 { stroke: var(--server-2); } .server-2-key { color: var(--server-2); }
+.chart .server-3 { stroke: var(--server-3); } .server-3-key { color: var(--server-3); }
 
 /* The Clients page (ClientsView.vue) and a client's (ClientView.vue). */
 .client-row { padding: 10px 0 6px; border-bottom: 1px solid var(--line); }
@@ -117,14 +129,12 @@ footer p { margin: 0 0 4px; }
 .o-negative { color: var(--muted); }
 
 /*
- * The overview's top lists: each row a number, the name, and the count on the right, side by side
- * however long the name. A long name wraps in its own column, where a float would drop the count
- * onto the next row; the numbers are counters, as a flex row has no list marker, right-aligned so
- * 10 lines up with 9.
+ * The overview's top lists: each row the name, and the count on the right, side by side however
+ * long the name. A long name wraps in its own column, where a float would drop the count onto the
+ * next row.
  */
-.top { margin: 4px 0 0; padding: 0; list-style: none; counter-reset: top; font-size: 13px; }
-.top li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); counter-increment: top; }
-.top li::before { content: counter(top) "."; flex: none; min-width: 1.6em; text-align: right; font-variant-numeric: tabular-nums; }
+.top { margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.top li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .top-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .top-address { margin-left: 6px; }
 .top li > .muted { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }

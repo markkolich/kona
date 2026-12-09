@@ -38,6 +38,7 @@ import java.util.Arrays;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -96,6 +97,54 @@ public final class MessageTest {
         assertTrue(truncated.isTruncated());
         assertEquals(0, truncated.records().size());
         assertEquals("www.example.com", truncated.question().name());
+    }
+
+    @Test
+    public void takesItsOptRecordOutAndPutsOneIn() throws Exception {
+        final FakeUpstream.Query edns = new FakeUpstream.Query("www.example.com", TestDns.A, 0x4242, false, true, false,
+                TestDns.query(0x4242, "www.example.com", TestDns.A), new InetSocketAddress("127.0.0.1", 53));
+        final byte[] bytes = FakeUpstream.answer(edns, TestDns.NOERROR, false,
+                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.1")), ImmutableList.of());
+        final Message message = Message.parse(bytes);
+        assertTrue(message.hasOpt());
+
+        final Message bare = message.withoutOpt();
+        assertFalse(bare.hasOpt());
+        assertEquals(bytes.length - 11, bare.length());
+        final Message reread = Message.parse(bare.toBytes());
+        assertEquals(1, reread.records().size(), "the additional count down by one");
+        assertEquals(ImmutableList.of("192.0.2.1"), reread.summaries(8));
+        assertSame(bare, bare.withoutOpt(), "none to take out");
+
+        // Put back as it was, and with the DO bit.
+        assertArrayEquals(bytes, bare.withOpt(1232, false).toBytes());
+        final Message dnssecOk = Message.parse(bare.withOpt(1232, true).toBytes());
+        final Message.Record opt = dnssecOk.records().getLast();
+        assertEquals(TestDns.OPT, opt.type());
+        assertEquals(Message.SECTION_ADDITIONAL, opt.section());
+        assertEquals(1232, opt.dnsClass());
+        assertEquals(0x8000L, opt.ttl());
+        assertEquals(opt, bare.withOpt(1232, true).records().getLast(), "the copy's records, as parsed");
+    }
+
+    @Test
+    public void leavesInAnOptRecordItCantTakeOutCleanly() throws Exception {
+        final FakeUpstream.Query edns = new FakeUpstream.Query("www.example.com", TestDns.A, 0x4242, false, true, false,
+                TestDns.query(0x4242, "www.example.com", TestDns.A), new InetSocketAddress("127.0.0.1", 53));
+        final byte[] bytes = FakeUpstream.answer(edns, TestDns.NOERROR, false,
+                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.1")), ImmutableList.of());
+
+        // Another record after it, whose name could point into what would move.
+        final byte[] after = FakeUpstream.ipv4(300, "192.0.2.2");
+        final byte[] notLast = Arrays.copyOf(bytes, bytes.length + after.length);
+        System.arraycopy(after, 0, notLast, bytes.length, after.length);
+        notLast[11] = 2;
+        assertNull(Message.parse(notLast).withoutOpt());
+
+        // An extended RCODE, the top byte of its TTL, which only it can carry.
+        final byte[] extended = bytes.clone();
+        extended[bytes.length - 11 + 5] = 1;
+        assertNull(Message.parse(extended).withoutOpt());
     }
 
     @Test

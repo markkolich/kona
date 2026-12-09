@@ -41,8 +41,10 @@ import io.netty.handler.codec.dns.DnsResponse;
 import io.netty.handler.codec.dns.DnsSection;
 
 import java.io.ByteArrayOutputStream;
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -77,6 +79,16 @@ public final class TestDns {
     private static final InetSocketAddress SOMEWHERE = new InetSocketAddress("127.0.0.1", 53);
 
     private TestDns() {
+    }
+
+    /**
+     * A UDP socket for a test to ask from, on a port the system picks, of 127.0.0.1, where Kona and
+     * the fake upstream servers listen: never of every address. macOS will give a socket of every
+     * address a port that a socket of 127.0.0.1 already has, and an answer to that port then goes to
+     * the other socket (Kona itself, say), so the test never hears it.
+     */
+    public static DatagramSocket loopbackSocket() throws SocketException {
+        return new DatagramSocket(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
     }
 
     /**

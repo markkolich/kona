@@ -165,6 +165,75 @@ public final class View {
     }
 
     /**
+     * The overview's chart of what was answered without asking upstream: of the queries answered
+     * from the hosts file, the cache (fresh or expired) or upstream, the share answered from the
+     * cache, and the share from the hosts file.
+     *
+     * @param day the cache's share over the last 24 hours, e.g. "81%", or "–" for none
+     * @param lastHour the cache's share over the last hour
+     * @param hostsDay the hosts file's share over the last 24 hours
+     * @param hostsLastHour the hosts file's share over the last hour
+     * @param line the cache's share each point, as an SVG path in {@code chart}'s viewBox: 0 at the
+     *     foot, 100% at the top, broken where there were none
+     * @param hostsLine the hosts file's share each point, the same way
+     * @param summary the same in words, for screen readers
+     * @param chart the chart's size
+     */
+    public record CacheDay(
+            String day,
+            String lastHour,
+            String hostsDay,
+            String hostsLastHour,
+            String line,
+            String hostsLine,
+            String summary,
+            Chart chart) {
+
+    }
+
+    /**
+     * One upstream server on the overview's chart of response times.
+     *
+     * @param server its address, e.g. "192.0.2.53"
+     * @param name the CSS class its line and key are drawn with, e.g. "server-0"
+     * @param typical its median response time over the last 24 hours, e.g. "21 ms", or "–"
+     * @param answered how many questions it answered in the last 24 hours
+     * @param failed how many it failed or answered with an error: no answer in time, a failed
+     *     connection, or SERVFAIL or REFUSED (which a broken domain gets from every server)
+     * @param line its median response time each point, as an SVG path on the chart's scale, broken
+     *     where it answered nothing
+     * @param failures a dot at the chart's foot for each point it failed questions in, as an SVG
+     *     path; empty for none
+     */
+    public record UpstreamDay(
+            String server,
+            String name,
+            String typical,
+            String answered,
+            String failed,
+            String line,
+            String failures) {
+
+    }
+
+    /**
+     * The overview's chart of each upstream server's response time over the last 24 hours.
+     *
+     * @param servers each server, in the order they're configured
+     * @param scale the response time at the top of the chart, e.g. "40 ms"; empty for none yet. Not shown on
+     *        the page at present
+     * @param summary every server's in words, for screen readers
+     * @param chart the chart's size
+     */
+    public record UpstreamsDay(
+            List<UpstreamDay> servers,
+            String scale,
+            String summary,
+            Chart chart) {
+
+    }
+
+    /**
      * One client on the Clients page.
      *
      * @param address its address
@@ -227,6 +296,8 @@ public final class View {
      *
      * @param tiles the headline numbers
      * @param day the last 24 hours' queries, by where they were answered
+     * @param cache the last 24 hours' share of queries answered from the cache
+     * @param upstreams the last 24 hours' response times of each upstream server
      * @param recent the newest queries
      * @param window what the top lists cover, "the last 10,000 queries"
      * @param topNames the names asked about most
@@ -241,6 +312,8 @@ public final class View {
             String build,
             List<Tile> tiles,
             Day day,
+            CacheDay cache,
+            UpstreamsDay upstreams,
             List<Query> recent,
             String window,
             List<Top> topNames,
@@ -301,7 +374,7 @@ public final class View {
      * @param id what it's cached under, unique on the page: the name, type and flags
      * @param name the name it answers
      * @param type its record type, "AAAA"
-     * @param flags what the client's query had that the copy is cached under: "EDNS", "DNSSEC", "CD"
+     * @param flags what the client's query had that the copy is cached under: "DNSSEC", "CD"
      * @param kind what it is: "answer", "blocked-upstream", "rebind" or "negative"
      * @param kindLabel the same in words: "not found" or "no records" for a negative answer
      * @param rcode its response code, "NOERROR"

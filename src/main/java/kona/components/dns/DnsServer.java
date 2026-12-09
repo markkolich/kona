@@ -45,6 +45,7 @@ import kona.engine.dns.loop.NettyLoop;
 import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.ClientHistory;
 import kona.engine.metrics.RateMeter;
+import kona.engine.metrics.UpstreamMeter;
 import kona.engine.state.StateFile;
 import kona.engine.dns.resolve.Resolver;
 import kona.engine.dns.server.TcpFrontend;
@@ -102,6 +103,7 @@ public final class DnsServer implements CuracaoComponent {
     private final ResponseCache cache_;
     private final QueryLog log_;
     private final RateMeter rate_;
+    private final UpstreamMeter upstreamMeter_;
     private final ClientHistory clients_;
     private final Resolver resolver_;
     private final TcpFrontend tcpFrontend_;
@@ -146,12 +148,13 @@ public final class DnsServer implements CuracaoComponent {
         }
         try {
             hostsFile_ = read(config.getHostsFile());
+            upstreamMeter_ = new UpstreamMeter(config.getUpstreams(), NettyLoop.now());
             forwarder_ = new Forwarder(loop_, config.getUpstreams(), config.getUpstreamTimeout().toMillis(),
-                    config.getUpstreamTlsName().orElse(null));
+                    config.getUpstreamTlsName().orElse(null), upstreamMeter_);
             cache_ = new ResponseCache(config.getCacheSize(), config.getCacheMinTtl().toSeconds(),
                     config.getCacheMaxTtl().toSeconds(), config.isCacheNegative(),
                     config.getCacheNoRecordsMinTtl().toSeconds(), config.getCacheNotFoundMinTtl().toSeconds(),
-                    config.getCacheStale().toMillis(), config.isCachePrefetch());
+                    config.getCacheStale().toMillis(), config.isCacheServeExpired(), config.isCachePrefetch());
             log_ = new QueryLog(config.getQueryLogSize());
             rate_ = new RateMeter(NettyLoop.now());
             clients_ = new ClientHistory();
@@ -347,6 +350,10 @@ public final class DnsServer implements CuracaoComponent {
     /**
      * Loop confined: use only inside {@link #call}.
      */
+    public UpstreamMeter getUpstreamMeter() {
+        return upstreamMeter_;
+    }
+
     public RateMeter getRate() {
         return rate_;
     }
@@ -418,6 +425,7 @@ public final class DnsServer implements CuracaoComponent {
                 final long at = NettyLoop.now();
                 final int restored = cache_.restore(state.cache(), at, downMillis);
                 rate_.restore(state.day(), at, elapsedMinutes);
+                upstreamMeter_.restore(state.upstreams(), at, elapsedMinutes);
                 clients_.restore(state.clients(), at, elapsedQuarters);
                 log_.restore(state.queries());
                 return restored;
@@ -442,8 +450,8 @@ public final class DnsServer implements CuracaoComponent {
         try {
             final StateFile.Snapshot state = loop_.call(() -> {
                 final long at = NettyLoop.now();
-                return new StateFile.Snapshot(Instant.now(), cache_.save(at), rate_.day(at), clients_.snapshots(at),
-                        log_.all());
+                return new StateFile.Snapshot(Instant.now(), cache_.save(at), rate_.day(at),
+                        upstreamMeter_.day(at), clients_.snapshots(at), log_.all());
             }, CALL_TIMEOUT_MILLIS);
             StateFile.write(stateDir_, state);
         } catch (final Exception e) {

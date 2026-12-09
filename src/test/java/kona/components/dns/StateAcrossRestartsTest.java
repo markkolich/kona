@@ -76,7 +76,7 @@ public final class StateAcrossRestartsTest {
             final int id,
             final String name) throws IOException {
         final InetSocketAddress server = new InetSocketAddress("127.0.0.1", dns.getUdpAddress().getPort());
-        try (DatagramSocket socket = new DatagramSocket()) {
+        try (DatagramSocket socket = TestDns.loopbackSocket()) {
             socket.setSoTimeout(3_000);
             final byte[] query = TestDns.query(id, name, TestDns.A);
             socket.send(new DatagramPacket(query, query.length, server));

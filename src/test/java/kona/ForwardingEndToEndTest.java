@@ -90,19 +90,22 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
             assertEquals("Cached.Example.com", TestDns.questionName(again));
             assertEquals(ImmutableList.of("192.0.2.20"), TestDns.answers(again));
             assertTrue(TestDns.answer(again, 0).timeToLive() < 100L, "counted down");
+            assertFalse(TestDns.hasOpt(again), "no OPT record for a client that sent none");
         } finally {
             again.release();
         }
         assertEquals(1L, upstream_.count("cached.example.com"));
+        assertTrue(upstream_.queries().get(0).edns(), "upstream is asked with EDNS all the same");
         assertEquals("cached", lastQuery().path("outcome").asText());
-        // An EDNS query is a different answer: it carries an OPT record.
+        // An EDNS query gets the same cached answer, with an OPT record of Kona's.
         final DnsResponse edns = udp(TestDns.ednsQuery(3, "cached.example.com", TestDns.A, 1232, false));
         try {
             assertTrue(TestDns.hasOpt(edns));
+            assertEquals(ImmutableList.of("192.0.2.20"), TestDns.answers(edns));
         } finally {
             edns.release();
         }
-        assertEquals(2L, upstream_.count("cached.example.com"));
+        assertEquals(1L, upstream_.count("cached.example.com"));
     }
 
     @Test
@@ -127,7 +130,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         upstream_.setBehavior(q -> FakeUpstream.Reply.later(FakeUpstream.answer(q, TestDns.NOERROR, false,
                 ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.30")), ImmutableList.of()), 300L));
         final Set<Integer> ids = Sets.newConcurrentHashSet();
-        try (DatagramSocket socket = new DatagramSocket()) {
+        try (DatagramSocket socket = TestDns.loopbackSocket()) {
             socket.setSoTimeout(3_000);
             for (int id = 100; id < 103; id++) {
                 final byte[] query = TestDns.query(id, "busy.example.com", TestDns.A);

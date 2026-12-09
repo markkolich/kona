@@ -83,7 +83,7 @@ public final class HostsEndToEndTest extends AbstractEndToEndTest {
     public void answersABurstOfQueries() throws Exception {
         final int burst = 200;
         final Set<Integer> ids = Sets.newHashSet();
-        try (DatagramSocket socket = new DatagramSocket()) {
+        try (DatagramSocket socket = TestDns.loopbackSocket()) {
             socket.setReceiveBufferSize(1024 * 1024);
             socket.setSoTimeout(3_000);
             for (int id = 0; id < burst; id++) {

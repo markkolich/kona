@@ -67,8 +67,14 @@ import java.util.stream.Collectors;
  *
  * <p>When upstream fails a question (no answer in time, or SERVFAIL or REFUSED) whose answer has
  * expired from the cache but is still kept, that answer is served stale instead (RFC 8767), and
- * for a while after, at once. A cached answer asked for near the end of its life is refreshed from
- * upstream ahead of time, with no client waiting.
+ * for a while after, at once. With the cache's serve-expired, an expired answer still kept is
+ * served at once whenever it's asked for, and refreshed from upstream behind it. A cached answer
+ * asked for near the end of its life is refreshed from upstream ahead of time, with no client
+ * waiting.
+ *
+ * <p>Upstream is always asked with EDNS, whether the client used it or not, and each answer is
+ * cached once for both: a client that sent an OPT record gets Kona's own in the answer, one that
+ * didn't gets none.
  *
  * <p>Every query is recorded in the {@link QueryLog} and the {@link RateMeter}, for the pages.
  *
@@ -118,6 +124,7 @@ public final class Resolver {
     private long failed_;
     private long blockedFromCache_;
     private long prefetched_;
+    private long expiredRefreshed_;
     // When a query that hit a bug was last logged (NettyLoop.now()), and how many have since.
     private long failureLoggedAt_ = Long.MIN_VALUE;
     private long failuresSinceLogged_;
@@ -212,6 +219,8 @@ public final class Resolver {
      * @param blockedFromCache queries blocked upstream (or dropped as rebinding) answered from the
      *     cache: counted in {@code outcomes} as blocked upstream, but answered here
      * @param prefetched cached answers refreshed from upstream ahead of their expiry
+     * @param expiredRefreshed expired answers served at once and refreshed from upstream behind
+     *     them (the cache's serve-expired)
      */
     public record Counters(
             long udp,
@@ -221,7 +230,8 @@ public final class Resolver {
             long failed,
             int pending,
             long blockedFromCache,
-            long prefetched) {
+            long prefetched,
+            long expiredRefreshed) {
 
         public long queries() {
             return udp + tcp;
@@ -415,6 +425,22 @@ public final class Resolver {
                     + TimeUnit.MILLISECONDS.toSeconds(ResponseCache.FAILURE_RECHECK_MILLIS) + " s");
             return;
         }
+        // Expired, and served at once all the same (serve-expired), while it's asked of upstream
+        // again behind it: once, however many clients ask meanwhile.
+        final Message expired = cache_.expired(key, now);
+        if (expired != null) {
+            final boolean refreshing = pending_.containsKey(key);
+            final boolean refresh = !refreshing && pending_.size() < maxPending_ / 2;
+            final String why = refresh ? "served at once, refreshing from upstream"
+                    : refreshing ? "served at once, already being refreshed"
+                    : "served at once, not refreshed: too many questions waiting on upstream";
+            answerStale(name, expired, request, reply, why);
+            if (refresh) {
+                expiredRefreshed_++;
+                askAhead(name, key);
+            }
+            return;
+        }
 
         final List<Waiter> waiting = pending_.get(key);
         if (waiting != null) {
@@ -436,7 +462,7 @@ public final class Resolver {
         final List<Waiter> waiters = Lists.newArrayList(new Waiter(request, reply));
         pending_.put(key, waiters);
         upstream_.forward(name, request.type(), request.dnsClass(), request.recursionDesired(),
-                request.z() & Z_AD_CD, request.edns(), callback(name, key, waiters));
+                request.z() & Z_AD_CD, upstreamEdns(key), callback(name, key, waiters));
     }
 
     /**
@@ -492,28 +518,36 @@ public final class Resolver {
             return new Preview(local.get().outcome(), local.get().detail(), summaries(local.get().answer()));
         }
         final long now = clock_.getAsLong();
-        boolean stale = false;
-        for (final boolean edns : new boolean[] {true, false}) {
-            final Message cached = cache_.peek(new ResponseCache.Key(name, type, CLASS_IN, edns, false, false), now);
-            if (cached != null) {
-                final Dropped dropped = dropped(rules_, name, cached);
-                if (dropped != null) {
-                    return new Preview(dropped.outcome(), dropped.why() + " (cached)", ImmutableList.of());
-                }
-                return new Preview(Outcome.CACHED, cached.minTtl().isPresent()
-                        ? "for another " + cached.minTtl().getAsLong() + " s" : null,
-                        cached.summaries(MAX_LOGGED_ANSWERS));
+        final ResponseCache.Key key = new ResponseCache.Key(name, type, CLASS_IN, false, false);
+        final Message cached = cache_.peek(key, now);
+        if (cached != null) {
+            final Dropped dropped = dropped(rules_, name, cached);
+            if (dropped != null) {
+                return new Preview(dropped.outcome(), dropped.why() + " (cached)", ImmutableList.of());
             }
-            stale |= cache_.hasStale(new ResponseCache.Key(name, type, CLASS_IN, edns, false, false), now);
+            return new Preview(Outcome.CACHED, cached.minTtl().isPresent()
+                    ? "for another " + cached.minTtl().getAsLong() + " s" : null,
+                    cached.summaries(MAX_LOGGED_ANSWERS));
         }
-        return new Preview(Outcome.FORWARDED, stale
-                ? "expired from the cache: asked of upstream, the expired answer served if that fails"
-                : "not in the hosts file or the cache: asked of upstream", ImmutableList.of());
+        if (!cache_.hasStale(key, now)) {
+            return new Preview(Outcome.FORWARDED, "not in the hosts file or the cache: asked of upstream",
+                    ImmutableList.of());
+        }
+        final Message expired = cache_.expired(key, now);
+        if (expired != null) {
+            final Dropped dropped = dropped(rules_, name, expired);
+            return new Preview(dropped != null ? dropped.outcome() : Outcome.STALE,
+                    "expired: served at once, and asked of upstream again behind it"
+                            + (dropped != null ? " (" + dropped.why() + ")" : ""),
+                    dropped != null ? ImmutableList.of() : expired.summaries(MAX_LOGGED_ANSWERS));
+        }
+        return new Preview(Outcome.FORWARDED, "expired from the cache: asked of upstream, the expired answer "
+                + "served if that fails", ImmutableList.of());
     }
 
     public Counters counters() {
         return new Counters(udp_, tcp_, Arrays.stream(outcomes_).boxed().collect(ImmutableList.toImmutableList()),
-                malformed_, failed_, pending_.size(), blockedFromCache_, prefetched_);
+                malformed_, failed_, pending_.size(), blockedFromCache_, prefetched_, expiredRefreshed_);
     }
 
     /**
@@ -561,7 +595,7 @@ public final class Resolver {
 
     /**
      * Forgets the cached answers to {@code name}'s {@code type} records, whatever else they were
-     * cached under (EDNS, DO, CD), and asks upstream for each again now, with no client waiting, as
+     * cached under (DO, CD), and asks upstream for each again now, with no client waiting, as
      * a prefetch does: clients asking meanwhile wait on that question, and its answer is cached as
      * any other. What the cache page's refresh does, after a name is allowed upstream, say. One
      * already being asked isn't asked twice; with {@code max-pending} questions waiting on upstream,
@@ -590,8 +624,7 @@ public final class Resolver {
         final List<Waiter> waiters = Lists.newArrayList();
         pending_.put(key, waiters);
         upstream_.forward(name, key.type(), key.dnsClass(), true, key.checkingDisabled() ? Z_CD : 0,
-                key.edns() ? new Request.Edns(Message.MAX_UDP_PAYLOAD, key.dnssecOk(), null) : null,
-                callback(name, key, waiters));
+                upstreamEdns(key), callback(name, key, waiters));
     }
 
     /**
@@ -610,6 +643,7 @@ public final class Resolver {
             if (stale != null) {
                 answerStale(name, stale, waiter.request(), waiter.reply(), reason);
             } else {
+                rate_.answered(now, false);
                 waiter.reply().answer(Answer.of(Rcodes.SERVFAIL));
                 record(waiter.request(), Outcome.FAILED, Rcodes.name(Rcodes.SERVFAIL), ImmutableList.of(), null,
                         reason);
@@ -622,6 +656,7 @@ public final class Resolver {
             final Message cached,
             final Request request,
             final Reply reply) {
+        rate_.answered(clock_.getAsLong(), true);
         final Dropped dropped = dropped(rules_, name, cached);
         if (dropped != null) {
             blockedFromCache_++;
@@ -644,6 +679,7 @@ public final class Resolver {
             final Request request,
             final Reply reply,
             final String why) {
+        rate_.answered(clock_.getAsLong(), true);
         final Dropped dropped = dropped(rules_, name, stale);
         if (dropped != null) {
             blockedFromCache_++;
@@ -664,9 +700,11 @@ public final class Resolver {
             final InetSocketAddress server,
             final List<Waiter> waiters) {
         final String upstream = InetAddresses.toAddrString(server.getAddress());
+        final long now = clock_.getAsLong();
+        waiters.forEach(waiter -> rate_.answered(now, false));
         // Cached as it came, even when it's dropped below: a cache hit drops it again (dropped(...)),
         // so a name upstream blocks is asked of upstream once per TTL, not every time.
-        cache_.put(key, response, clock_.getAsLong());
+        cache_.put(key, response, now);
         final Dropped dropped = dropped(rules_, name, response);
         if (dropped != null) {
             for (final Waiter waiter : waiters) {
@@ -761,18 +799,38 @@ public final class Resolver {
     private static ResponseCache.Key key(
             final String name,
             final Request request) {
-        return new ResponseCache.Key(name, request.type(), request.dnsClass(), request.edns() != null,
+        return new ResponseCache.Key(name, request.type(), request.dnsClass(),
                 request.edns() != null && request.edns().dnssecOk(), request.checkingDisabled());
     }
 
     /**
-     * An upstream (or cached) answer for one client: its ID, its spelling of the name, and short
-     * enough for it.
+     * The EDNS a question is asked of upstream with: always some, whatever the client sent, so an
+     * answer up to {@link Message#MAX_UDP_PAYLOAD} comes in one datagram and is cached once for
+     * clients with EDNS and without; the DO bit as {@code key} has it.
+     */
+    private static Request.Edns upstreamEdns(
+            final ResponseCache.Key key) {
+        return new Request.Edns(Message.MAX_UDP_PAYLOAD, key.dnssecOk(), null);
+    }
+
+    /**
+     * An upstream (or cached) answer for one client: its ID, its spelling of the name, Kona's own
+     * OPT record if the client sent one (with its DO bit) and none if it didn't, and short enough
+     * for it. Upstream's own OPT record goes, with its options (padding, a cookie, an extended
+     * error). An answer whose OPT record can't be taken out ({@link Message#withoutOpt}: not the
+     * last record, or an extended RCODE, which a question asked at EDNS version 0 without a cookie
+     * never gets; and never cached) is relayed with it as it came, even to a client that sent none,
+     * which RFC 6891 says not to do.
      */
     private static byte[] forClient(
             final Message response,
             final Request request) {
-        return response.withId(request.id())
+        final Message bare = response.withoutOpt();
+        Message forClient = bare != null ? bare : response;
+        if (bare != null && request.edns() != null) {
+            forClient = bare.withOpt(Message.MAX_UDP_PAYLOAD, request.edns().dnssecOk());
+        }
+        return forClient.withId(request.id())
                 .withQuestionName(request.name())
                 .truncatedTo(request.maxResponseLength())
                 .toBytes();

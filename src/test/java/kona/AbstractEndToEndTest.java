@@ -185,7 +185,7 @@ public abstract class AbstractEndToEndTest {
      */
     protected byte[] udpRaw(
             final byte[] query) throws IOException {
-        try (DatagramSocket socket = new DatagramSocket()) {
+        try (DatagramSocket socket = TestDns.loopbackSocket()) {
             socket.setSoTimeout(RECEIVE_TIMEOUT_MILLIS);
             socket.send(new DatagramPacket(query, query.length, dnsUdp_));
             final DatagramPacket packet = new DatagramPacket(new byte[65_535], 65_535);
@@ -209,7 +209,7 @@ public abstract class AbstractEndToEndTest {
      */
     protected boolean udpAnswers(
             final byte[] query) throws IOException {
-        try (DatagramSocket socket = new DatagramSocket()) {
+        try (DatagramSocket socket = TestDns.loopbackSocket()) {
             socket.setSoTimeout(NOTHING_TIMEOUT_MILLIS);
             socket.send(new DatagramPacket(query, query.length, dnsUdp_));
             socket.receive(new DatagramPacket(new byte[65_535], 65_535));

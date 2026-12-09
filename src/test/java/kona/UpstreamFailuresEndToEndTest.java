@@ -26,6 +26,7 @@
 
 package kona;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableList;
 import io.netty.handler.codec.dns.DnsResponse;
 import io.netty.handler.codec.dns.DnsSection;
@@ -56,6 +57,54 @@ public final class UpstreamFailuresEndToEndTest extends AbstractEndToEndTest {
 
     private FakeUpstream second() {
         return upstreams_.get(1);
+    }
+
+    /**
+     * The overview's count for the second server, "answered" or "failed", in the last 24 hours, once
+     * it reaches {@code expected} or 3 s have passed.
+     */
+    private long awaitSecondServers(
+            final String count,
+            final long expected) throws Exception {
+        final long deadline = System.nanoTime() + 3_000_000_000L;
+        long value = secondServers(count);
+        while (value < expected && System.nanoTime() < deadline) {
+            Thread.sleep(20L);
+            value = secondServers(count);
+        }
+        return value;
+    }
+
+    private long secondServers(
+            final String count) throws Exception {
+        final JsonNode server = getJson("/overview").path("upstreams").path("servers").get(1);
+        return Long.parseLong(server.path(count).asText().replace(",", ""));
+    }
+
+    @Test
+    public void timesEveryServerThoughAnotherAnswersFirst() throws Exception {
+        final long answered = awaitSecondServers("answered", 0L);
+        final long failed = awaitSecondServers("failed", 0L);
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.81")), ImmutableList.of())));
+        second().setBehavior(q -> FakeUpstream.Reply.later(FakeUpstream.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.82")), ImmutableList.of()), 300L));
+        final long start = System.nanoTime();
+        final DnsResponse response = udp(TestDns.query(81, "timed.example.com", TestDns.A));
+        try {
+            assertEquals(ImmutableList.of("192.0.2.81"), TestDns.answers(response));
+        } finally {
+            response.release();
+        }
+        assertTrue(System.nanoTime() - start < 300_000_000L, "not held up by the slower server");
+        // The slower server's answer isn't used, but it's still timed when it comes.
+        assertEquals(answered + 1L, awaitSecondServers("answered", answered + 1L));
+
+        // One that doesn't answer at all has failed once the time is up, though the other answered.
+        second().setBehavior(q -> FakeUpstream.Reply.none());
+        udp(TestDns.query(82, "untimed.example.com", TestDns.A)).release();
+        assertEquals(failed + 1L, awaitSecondServers("failed", failed + 1L));
+        assertEquals(answered + 1L, awaitSecondServers("answered", 0L));
     }
 
     @Test

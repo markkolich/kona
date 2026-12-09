@@ -107,8 +107,9 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
 
     @Test
     public void keepsOneConnectionForManyQuestions() throws Exception {
-        // Until both connections are up: a question waiting on one still being set up isn't sent
-        // at all if the other server answers first.
+        // Until both connections are up, so neither handshake is counted below: a question waiting
+        // on a connection still being set up is sent once it's up (only to time that server, when the
+        // other has answered first), and a server has heard one once its connection is up.
         for (int i = 0; i < 10 && upstreams_.stream().anyMatch(u -> u.queries().isEmpty()); i++) {
             ask("warm-" + i + ".example.com");
         }
@@ -140,8 +141,9 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
      */
     @Test
     public void asksAgainWhenTheConnectionClosesBeforeTheAnswer() throws Exception {
-        // Only the first server answers, so the answer has to be its own, asked again. (With both
-        // answering, the other's could come first, and the question then needn't be asked again.)
+        // Only the first server answers, so the answer has to be its own, asked again on a new
+        // connection. (With both answering, the other's could come first: it would still be asked
+        // again, to time it, but the test couldn't tell whose answer it got.)
         second().setBehavior(q -> FakeUpstream.Reply.none());
         // A connection that has answered before.
         ask("used.example.com");
@@ -154,16 +156,17 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     /**
-     * When one server answers first, the other's answer still comes, later: it's dropped, not
+     * When one server answers first, the other's answer is still waited for, to time it, up to the
+     * timeout (1 s); one that comes after that, its question given up, is dropped quietly, not
      * counted as one that didn't match.
      */
     @Test
     public void dropsALateAnswerQuietly() throws Exception {
-        upstream_.setBehavior(q -> FakeUpstream.Reply.later(answer(q, "192.0.2.3"), 300L));
+        upstream_.setBehavior(q -> FakeUpstream.Reply.later(answer(q, "192.0.2.3"), 1_300L));
         second().setBehavior(q -> FakeUpstream.Reply.now(answer(q, "192.0.2.4")));
         final long rejectedBefore = rejected(0);
         assertEquals(ImmutableList.of("192.0.2.4"), ask("race.example.com"));
-        Thread.sleep(600L);
+        Thread.sleep(1_600L);
         // The connection still works, and the late answer wasn't taken for a stray one.
         upstream_.setBehavior(q -> FakeUpstream.Reply.now(answer(q, "192.0.2.5")));
         second().setBehavior(q -> FakeUpstream.Reply.none());

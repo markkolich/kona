@@ -80,6 +80,7 @@ public final class KonaDnsConfig implements DnsConfig {
     private final Duration cacheNoRecordsMinTtl_;
     private final Duration cacheNotFoundMinTtl_;
     private final Duration cacheStale_;
+    private final boolean cacheServeExpired_;
     private final boolean cachePrefetch_;
     private final Rules rules_;
     private final int queryLogSize_;
@@ -122,6 +123,7 @@ public final class KonaDnsConfig implements DnsConfig {
         if (cacheStale_.isNegative()) {
             throw new KonaException("'kona.cache.stale' must be 0 or more");
         }
+        cacheServeExpired_ = config.getBoolean("cache.serve-expired");
         cachePrefetch_ = config.getBoolean("cache.prefetch");
         rules_ = new Rules(
                 config.getBoolean("rules.domain-needed"),
@@ -390,6 +392,11 @@ public final class KonaDnsConfig implements DnsConfig {
     @Override
     public Duration getCacheStale() {
         return cacheStale_;
+    }
+
+    @Override
+    public boolean isCacheServeExpired() {
+        return cacheServeExpired_;
     }
 
     @Override

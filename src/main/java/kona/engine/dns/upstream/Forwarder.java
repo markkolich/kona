@@ -31,6 +31,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
+import com.google.common.net.InetAddresses;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
@@ -64,8 +65,11 @@ import kona.engine.dns.Rcodes;
 import kona.engine.dns.loop.NettyLoop;
 import kona.engine.dns.resolve.Request;
 import kona.engine.dns.resolve.Resolver;
+import kona.engine.metrics.UpstreamMeter;
 
 import javax.net.ssl.SSLException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.security.SecureRandom;
 import java.util.List;
@@ -78,7 +82,9 @@ import java.util.concurrent.TimeUnit;
  * Asks the upstream servers, as dnsmasq's all-servers did: each question goes to every server at
  * once, and the first good answer wins. An answer of SERVFAIL or REFUSED only wins if no other
  * server answers better in time. A truncated answer is asked again over TCP of the server that
- * sent it (RFC 7766).
+ * sent it (RFC 7766). The other servers' answers are still waited for, up to the timeout, only to
+ * time them ({@link UpstreamMeter}): a server that's slow or failing shows even while another
+ * answers first.
  *
  * <p>Each question gets its own UDP socket, on a port the kernel picks at random, and a random
  * ID, so a forged answer has to guess both (RFC 5452); an answer must also come from a server
@@ -104,12 +110,16 @@ public final class Forwarder implements Resolver.Upstream {
     private static final int LENGTH_FIELD = 2;
     private static final long NANOS_PER_MICRO = 1_000L;
     private static final String OPT_OWNER = ".";
+    private static final InetAddress LOOPBACK = InetAddresses.forString("127.0.0.1");
 
     private final NettyLoop loop_;
     private final List<InetSocketAddress> servers_;
+    private final InetSocketAddress localAddress_;
     private final long timeoutMillis_;
     private final SecureRandom random_ = new SecureRandom();
     private final Map<InetSocketAddress, ServerStats> stats_ = Maps.newLinkedHashMap();
+    private final Map<InetSocketAddress, Integer> index_ = Maps.newHashMap();
+    private final UpstreamMeter meter_;
     private final String tlsName_;
     private final Map<InetSocketAddress, TlsConnection> tls_;
 
@@ -138,7 +148,8 @@ public final class Forwarder implements Resolver.Upstream {
          * @param tlsName the name its certificate must have, over TLS; null for plain DNS
          * @param errors its SERVFAIL, REFUSED and other error answers, and over TLS, questions it
          *     couldn't answer because the connection failed
-         * @param timeouts questions it didn't answer in time
+         * @param timeouts questions it didn't answer in time, whether another server's answer was
+         *     used or not
          * @param rejected answers that weren't to the question asked, or couldn't be read
          * @param tcp questions asked again over TCP for a truncated answer
          * @param connections TLS connections set up with it
@@ -195,18 +206,29 @@ public final class Forwarder implements Resolver.Upstream {
      *
      * @param tlsName with a name, every server is asked over TLS, its certificate checked for that
      *     name; null for plain DNS
+     * @param meter where each server's answers and failures are counted, the servers numbered in
+     *     {@code servers}' order
      */
     public Forwarder(
             final NettyLoop loop,
             final List<InetSocketAddress> servers,
             final long timeoutMillis,
-            final String tlsName) {
+            final String tlsName,
+            final UpstreamMeter meter) {
         loop_ = loop;
         servers_ = ImmutableList.copyOf(servers);
+        // Every server on 127.0.0.1 (a resolver on this machine, or the tests' fake ones): questions
+        // go from a port of 127.0.0.1 too. A socket of every address can get a port that a socket of
+        // 127.0.0.1 already has, on macOS, and the answer then goes to that one instead.
+        final boolean loopback = servers_.stream()
+                .allMatch(s -> s.getAddress() instanceof Inet4Address && s.getAddress().isLoopbackAddress());
+        localAddress_ = new InetSocketAddress(loopback ? LOOPBACK : null, 0);
         timeoutMillis_ = timeoutMillis;
         tlsName_ = tlsName;
+        meter_ = meter;
         for (final InetSocketAddress server : servers_) {
             stats_.put(server, new ServerStats());
+            index_.putIfAbsent(server, index_.size());
         }
         if (tlsName == null) {
             tls_ = ImmutableMap.of();
@@ -344,7 +366,7 @@ public final class Forwarder implements Resolver.Upstream {
                             channel.pipeline().addLast(new DatagramDnsQueryEncoder(), exchange);
                         }
                     })
-                    .bind(0)
+                    .bind(localAddress_)
                     // A channel that failed to register calls back on Netty's global executor, not
                     // the loop: back to the loop, where the exchange's state lives.
                     .addListener((ChannelFuture bound) -> loop_.execute(() -> bound(bound)));
@@ -375,7 +397,7 @@ public final class Forwarder implements Resolver.Upstream {
                 final DatagramPacket packet) {
             final InetSocketAddress server = packet.sender();
             final ServerStats stats = stats_.get(server);
-            if (done_ || stats == null || !outstanding_.contains(server)) {
+            if (stats == null || !outstanding_.contains(server)) {
                 return;
             }
             final Message response = read(packet.content(), stats);
@@ -383,13 +405,48 @@ public final class Forwarder implements Resolver.Upstream {
                 return;
             }
             outstanding_.remove(server);
-            stats.answered(elapsedMicros());
+            heard(server, response);
+            if (done_) {
+                late(server, response);
+                return;
+            }
             if (response.isTruncated()) {
                 stats.tcp_++;
                 askOverTcp(server);
                 return;
             }
             accept(response, server);
+        }
+
+        /**
+         * An answer from {@code server}, just no longer outstanding: timed, for its stats and the
+         * meter. An error answer counts as a failure, not a response time.
+         */
+        private void heard(
+                final InetSocketAddress server,
+                final Message response) {
+            final long micros = elapsedMicros();
+            stats_.get(server).answered(micros);
+            if (isError(response)) {
+                meter_.failed(index_.get(server), NettyLoop.now());
+            } else {
+                meter_.answered(index_.get(server), NettyLoop.now(), micros);
+            }
+        }
+
+        /**
+         * An answer that came after another server's was used: only counted, and once every server
+         * has answered, nothing more is waited for.
+         */
+        private void late(
+                final InetSocketAddress server,
+                final Message response) {
+            if (isError(response)) {
+                stats_.get(server).errors_++;
+            }
+            if (outstanding_.isEmpty()) {
+                close();
+            }
         }
 
         /**
@@ -440,10 +497,14 @@ public final class Forwarder implements Resolver.Upstream {
             @Override
             public void answered(
                     final Message response) {
-                if (done_ || !outstanding_.remove(server_)) {
+                if (!outstanding_.remove(server_)) {
                     return;
                 }
-                stats_.get(server_).answered(elapsedMicros());
+                heard(server_, response);
+                if (done_) {
+                    late(server_, response);
+                    return;
+                }
                 // Over TLS a truncated answer is just an answer: there's nothing bigger to ask for.
                 accept(response, server_);
             }
@@ -451,10 +512,17 @@ public final class Forwarder implements Resolver.Upstream {
             @Override
             public void failed(
                     final String reason) {
-                if (done_ || !outstanding_.remove(server_)) {
+                if (!outstanding_.remove(server_)) {
                     return;
                 }
                 stats_.get(server_).errors_++;
+                meter_.failed(index_.get(server_), NettyLoop.now());
+                if (done_) {
+                    if (outstanding_.isEmpty()) {
+                        close();
+                    }
+                    return;
+                }
                 if (!outstanding_.isEmpty()) {
                     return;
                 }
@@ -484,6 +552,8 @@ public final class Forwarder implements Resolver.Upstream {
 
         private void askOverTcp(
                 final InetSocketAddress server) {
+            // The other servers can't be heard once the socket is closed: they're no longer timed.
+            outstanding_.clear();
             closeUdp();
             final long remaining = timeoutMillis_ - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos_);
             new Bootstrap()
@@ -562,20 +632,30 @@ public final class Forwarder implements Resolver.Upstream {
 
         }
 
+        /**
+         * The time is up: whoever hasn't answered didn't in time, whether another server's answer
+         * was used or not, and nothing more is waited for.
+         */
         private void timedOut() {
-            if (done_) {
-                return;
-            }
-            if (fallback_ != null) {
-                succeed(fallback_, fallbackServer_);
-                return;
-            }
+            final long now = NettyLoop.now();
             for (final InetSocketAddress server : outstanding_) {
                 stats_.get(server).timeouts_++;
+                meter_.failed(index_.get(server), now);
             }
-            fail("no answer from upstream in " + timeoutMillis_ + " ms");
+            outstanding_.clear();
+            if (done_) {
+                close();
+            } else if (fallback_ != null) {
+                succeed(fallback_, fallbackServer_);
+            } else {
+                fail("no answer from upstream in " + timeoutMillis_ + " ms");
+            }
         }
 
+        /**
+         * Uses {@code response}. The servers that haven't answered yet are still listened for, to
+         * time them, until they do or the time is up.
+         */
         private void succeed(
                 final Message response,
                 final InetSocketAddress server) {
@@ -584,7 +664,11 @@ public final class Forwarder implements Resolver.Upstream {
             }
             done_ = true;
             stats_.get(server).won_++;
-            close();
+            if (outstanding_.isEmpty()) {
+                close();
+            } else if (tcp_ != null) {
+                tcp_.close();
+            }
             callback_.answered(response, server);
         }
 

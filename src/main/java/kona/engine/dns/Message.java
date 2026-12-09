@@ -31,6 +31,7 @@ import com.google.common.net.InetAddresses;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.function.LongUnaryOperator;
@@ -83,6 +84,15 @@ public final class Message {
     private static final int OPCODE_MASK = 0xF;
 
     private static final int FIXED_RECORD_LENGTH = 10;
+    /**
+     * An OPT record with no options: its owner, the root (one zero byte), then the fixed part.
+     */
+    private static final int BARE_OPT_LENGTH = 1 + FIXED_RECORD_LENGTH;
+    /**
+     * The DO bit, in an OPT record's TTL; the TTL's top byte is the extended RCODE.
+     */
+    private static final long OPT_DO_BIT = 0x8000L;
+    private static final int EXTENDED_RCODE_SHIFT = 24;
     private static final int QUESTION_FIXED_LENGTH = 4;
     private static final int MAX_LABEL = 63;
     private static final int MAX_NAME = 255;
@@ -278,6 +288,13 @@ public final class Message {
     }
 
     /**
+     * Whether it has EDNS's OPT record.
+     */
+    public boolean hasOpt() {
+        return records_.stream().anyMatch(r -> r.type() == RecordTypes.OPT);
+    }
+
+    /**
      * The lowest TTL of any record but EDNS's OPT, which has none, or empty for no records.
      */
     public OptionalLong minTtl() {
@@ -332,6 +349,58 @@ public final class Message {
                     record.rdataOffset(), record.rdataLength()));
         }
         return new Message(copy, question_, records.build());
+    }
+
+    /**
+     * A copy without EDNS's OPT record, which says what its sender's EDNS is, not what the answer
+     * is: this message if it has none. Null if the record can't be taken out cleanly: it isn't the
+     * last one (a name in a record after it could point at one that would move), there's more than
+     * one, its owner isn't the root, or it carries an extended RCODE, which only it can say.
+     */
+    public Message withoutOpt() {
+        final List<Record> opts = records_.stream().filter(r -> r.type() == RecordTypes.OPT).toList();
+        if (opts.isEmpty()) {
+            return this;
+        }
+        final Record opt = opts.get(0);
+        // Its owner, the root, is one byte, then its type and class come before its TTL.
+        final int start = opt.ttlOffset() - 1 - 2 - 2;
+        if (opts.size() > 1 || opt.section() != SECTION_ADDITIONAL || records_.getLast() != opt
+                || opt.rdataOffset() + opt.rdataLength() != bytes_.length || start < question_.end()
+                || bytes_[start] != 0 || opt.ttl() >>> EXTENDED_RCODE_SHIFT != 0) {
+            return null;
+        }
+        final byte[] copy = Arrays.copyOf(bytes_, start);
+        writeShort(copy, ARCOUNT_OFFSET, unsignedShort(copy, ARCOUNT_OFFSET) - 1);
+        return new Message(copy, question_, records_.subList(0, records_.size() - 1));
+    }
+
+    /**
+     * A copy with an OPT record of no options added at the end: {@code udpPayload} as the largest
+     * UDP answer its sender accepts, and the DO bit if {@code dnssecOk}. Unchanged if the
+     * additional section is full.
+     */
+    public Message withOpt(
+            final int udpPayload,
+            final boolean dnssecOk) {
+        final int additional = unsignedShort(bytes_, ARCOUNT_OFFSET);
+        if (additional == SHORT) {
+            return this;
+        }
+        final int at = bytes_.length;
+        final long ttl = dnssecOk ? OPT_DO_BIT : 0L;
+        final byte[] copy = Arrays.copyOf(bytes_, at + BARE_OPT_LENGTH);
+        // The root as its owner (the zero byte already there), its type, the payload size as its
+        // class, its TTL, and no data.
+        writeShort(copy, at + 1, RecordTypes.OPT);
+        writeShort(copy, at + 3, udpPayload);
+        writeInt(copy, at + 5, ttl);
+        writeShort(copy, ARCOUNT_OFFSET, additional + 1);
+        final List<Record> records = ImmutableList.<Record>builderWithExpectedSize(records_.size() + 1)
+                .addAll(records_)
+                .add(new Record(SECTION_ADDITIONAL, RecordTypes.OPT, udpPayload, ttl, at + 5, at + BARE_OPT_LENGTH, 0))
+                .build();
+        return new Message(copy, question_, records);
     }
 
     /**
@@ -522,6 +591,14 @@ public final class Message {
             final byte[] bytes,
             final int offset) {
         return ((long) unsignedShort(bytes, offset) << 16 | unsignedShort(bytes, offset + 2)) & UNSIGNED_INT;
+    }
+
+    private static void writeShort(
+            final byte[] bytes,
+            final int offset,
+            final int value) {
+        bytes[offset] = (byte) (value >>> 8);
+        bytes[offset + 1] = (byte) value;
     }
 
     private static void writeInt(

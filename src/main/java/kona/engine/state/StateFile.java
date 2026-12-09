@@ -40,6 +40,7 @@ import kona.engine.metrics.ClientHistory;
 import kona.engine.metrics.Outcome;
 import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.RateMeter;
+import kona.engine.metrics.UpstreamMeter;
 
 import java.io.IOException;
 import java.nio.file.FileSystems;
@@ -98,6 +99,7 @@ public final class StateFile {
      * @param savedAt when, by the wall clock: what's restored is aged by the time since
      * @param cache the cache's answers, least recently used first
      * @param day the last 24 hours, minute by minute
+     * @param upstreams each upstream server's last 24 hours, minute by minute
      * @param clients each client's history, the one heard from longest ago first
      * @param queries the query log, oldest first
      */
@@ -105,12 +107,14 @@ public final class StateFile {
             Instant savedAt,
             List<ResponseCache.Saved> cache,
             RateMeter.Day day,
+            List<UpstreamMeter.Day> upstreams,
             List<ClientHistory.Snapshot> clients,
             List<QueryLog.QueryEvent> queries) {
 
     }
 
-    // The file's JSON, field by field.
+    // The file's JSON, field by field. Fields added since version 1 are left out of an older file,
+    // and read as empty; an older Kona leaves out the ones it doesn't know.
 
     private record FileJson(
             String format,
@@ -118,17 +122,19 @@ public final class StateFile {
             String savedAt,
             List<AnswerJson> cache,
             DayJson day,
+            List<UpstreamJson> upstreams,
             List<ClientJson> clients,
             List<QueryJson> queries) {
 
     }
 
+    // An answer saved under "edns" (before one copy served both) is read as one key; an older Kona
+    // reads this one's missing "edns" as false, and its message has no OPT record, as it expects.
     private record AnswerJson(
             String name,
             int type,
             String typeName,
             int dnsClass,
-            boolean edns,
             boolean dnssecOk,
             boolean checkingDisabled,
             long ageMillis,
@@ -141,7 +147,18 @@ public final class StateFile {
             List<Long> here,
             List<Long> upstream,
             List<Long> blocked,
-            List<Long> upstreamMicros) {
+            List<Long> upstreamMicros,
+            List<Long> fromCache,
+            List<Long> fromUpstream,
+            List<Long> fromHosts) {
+
+    }
+
+    private record UpstreamJson(
+            String server,
+            List<Long> micros,
+            List<Long> answered,
+            List<Long> failed) {
 
     }
 
@@ -236,7 +253,11 @@ public final class StateFile {
         final RateMeter.Day day = snapshot.day();
         return new FileJson(FORMAT, VERSION, snapshot.savedAt().toString(),
                 snapshot.cache().stream().map(StateFile::answerJson).collect(ImmutableList.toImmutableList()),
-                new DayJson(day.here(), day.upstream(), day.blocked(), day.upstreamMicros()),
+                new DayJson(day.here(), day.upstream(), day.blocked(), day.upstreamMicros(), day.fromCache(),
+                        day.fromUpstream(), day.fromHosts()),
+                snapshot.upstreams().stream()
+                        .map(u -> new UpstreamJson(u.server(), u.micros(), u.answered(), u.failed()))
+                        .collect(ImmutableList.toImmutableList()),
                 snapshot.clients().stream().map(StateFile::clientJson).collect(ImmutableList.toImmutableList()),
                 snapshot.queries().stream().map(StateFile::queryJson).collect(ImmutableList.toImmutableList()));
     }
@@ -244,7 +265,7 @@ public final class StateFile {
     private static AnswerJson answerJson(
             final ResponseCache.Saved saved) {
         final ResponseCache.Key key = saved.key();
-        return new AnswerJson(key.name(), key.type(), RecordTypes.name(key.type()), key.dnsClass(), key.edns(),
+        return new AnswerJson(key.name(), key.type(), RecordTypes.name(key.type()), key.dnsClass(),
                 key.dnssecOk(), key.checkingDisabled(), saved.ageMillis(), saved.remainingMillis(),
                 Base64.getEncoder().encodeToString(saved.message()));
     }
@@ -266,12 +287,18 @@ public final class StateFile {
     private static Snapshot fromJson(
             final FileJson json) {
         final DayJson day = json.day() != null ? json.day()
-                : new DayJson(ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of());
+                : new DayJson(null, null, null, null, null, null, null);
         final RateMeter.Day restoredDay = new RateMeter.Day(RateMeter.MINUTE_MILLIS, orEmpty(day.here()),
-                orEmpty(day.upstream()), orEmpty(day.blocked()), orEmpty(day.upstreamMicros()));
+                orEmpty(day.upstream()), orEmpty(day.blocked()), orEmpty(day.upstreamMicros()),
+                orEmpty(day.fromCache()), orEmpty(day.fromUpstream()), orEmpty(day.fromHosts()));
         return new Snapshot(Instant.parse(json.savedAt()),
                 orEmpty(json.cache()).stream().map(StateFile::saved).collect(ImmutableList.toImmutableList()),
                 restoredDay,
+                orEmpty(json.upstreams()).stream()
+                        .filter(u -> u.server() != null)
+                        .map(u -> new UpstreamMeter.Day(u.server(), orEmpty(u.micros()), orEmpty(u.answered()),
+                                orEmpty(u.failed())))
+                        .collect(ImmutableList.toImmutableList()),
                 orEmpty(json.clients()).stream().map(StateFile::client).collect(ImmutableList.toImmutableList()),
                 orEmpty(json.queries()).stream().map(StateFile::query).collect(ImmutableList.toImmutableList()));
     }
@@ -279,7 +306,7 @@ public final class StateFile {
     private static ResponseCache.Saved saved(
             final AnswerJson answer) {
         final ResponseCache.Key key = new ResponseCache.Key(answer.name(), answer.type(), answer.dnsClass(),
-                answer.edns(), answer.dnssecOk(), answer.checkingDisabled());
+                answer.dnssecOk(), answer.checkingDisabled());
         return new ResponseCache.Saved(key, Base64.getDecoder().decode(answer.message()), answer.ageMillis(),
                 answer.remainingMillis());
     }

@@ -37,8 +37,10 @@ forwards everything else to upstream servers (e.g., NextDNS), and shows every qu
 - **Keeps answering when upstream doesn't.** An answer is kept for a day past its TTL (`kona.cache.stale`),
   and if upstream then fails the question (no answer in time, SERVFAIL or REFUSED), Kona serves the
   expired answer with a 30 s TTL instead of failing (RFC 8767's "serve stale"), and for 30 s after
-  without waiting on upstream again. Answers in use are refreshed before they expire
-  (`kona.cache.prefetch`), so popular names rarely wait on upstream at all.
+  without waiting on upstream again. With `kona.cache.serve-expired`, an expired answer is served at
+  once whenever it's asked for, and refreshed from upstream behind it. Answers in use are refreshed
+  before they expire (`kona.cache.prefetch`), so popular names rarely wait on upstream at all. One copy
+  of an answer serves clients with EDNS and without.
 - **Private on the way out (DNS over TLS).** With `kona.upstream.tls-name` set, every question goes to
   the upstream servers over TLS (RFC 7858) instead of in plain DNS, so nothing on the way, your ISP
   included, can see or change the questions and answers. Each server gets one connection, kept open
@@ -67,7 +69,7 @@ It replaces dnsmasq's DNS, option for option:
 | `/etc/hosts`, `local-ttl=7200` | `kona.hosts.file`, `kona.hosts.ttl = 2h`; re-read within seconds of a change, no SIGHUP |
 | `server=...`, `no-resolv`, `all-servers` | `kona.upstream.servers`: every server asked at once, the first good answer used |
 | `cache-size`, `min-cache-ttl`, `no-negcache` | `kona.cache.size`, `min-ttl`, `negative = false` (to cache "not found" answers: `negative = true`) |
-| `use-stale-cache` (2.90) | `kona.cache.stale = 1d`, the nearest: dnsmasq serves stale first and refreshes behind it; Kona serves stale only once upstream fails |
+| `use-stale-cache` (2.90) | `kona.cache.serve-expired = true`, `kona.cache.stale = 1d`: served at once and refreshed behind it; with `serve-expired = false`, served only once upstream fails |
 | `domain-needed`, `bogus-priv` | `kona.rules.domain-needed`, `bogus-priv` (on by default) |
 | `local=/foobar.local/` | `kona.rules.local-domains = ["foobar.local"]` |
 | `stop-dns-rebind`, `rebind-localhost-ok`, `rebind-domain-ok` | `kona.rules.rebind-protection`, `rebind-localhost-ok`, `rebind-ok-domains` |
@@ -87,7 +89,8 @@ In dev, access the admin control view at http://localhost:8080/kona/.
 
 - **Overview**: queries in the last minute, how many were answered here (hosts file, cache, local names)
   and blocked, upstream latency, a live chart of queries per second, a chart of the last 24 hours
-  (answered here, by upstream, blocked, and upstream's median round trip as a dashed line), the latest
+  (answered here, by upstream, blocked, and upstream's median round trip as a dashed line), the shares
+  of queries answered from the cache and the hosts file, each upstream server's response time and failures, the latest
   queries, and the names, blocked names and clients asked most.
 - **Queries**: every query as it arrives, with who asked, how it was answered (hosts file, blocked,
   cached, forwarded, blocked upstream, ...), the answer and how long it took. Pause and filter.

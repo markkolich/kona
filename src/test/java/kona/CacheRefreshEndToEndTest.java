@@ -65,12 +65,13 @@ public final class CacheRefreshEndToEndTest extends AbstractEndToEndTest {
 
     @Test
     public void asksUpstreamAgainForEveryCopyOfTheAnswer() throws Exception {
-        // Asked with EDNS and without: cached twice.
+        // Asked without DNSSEC records and with: cached twice.
         assertEquals(ImmutableList.of(), ask(TestDns.query(50, "allowed.example.com", TestDns.A)));
-        assertEquals(ImmutableList.of(), ask(TestDns.ednsQuery(51, "allowed.example.com", TestDns.A, 1232, false)));
+        assertEquals(ImmutableList.of(), ask(TestDns.ednsQuery(51, "allowed.example.com", TestDns.A, 1232, true)));
         assertEquals(2L, upstream_.count("allowed.example.com"));
-        assertEquals(ImmutableList.of(), ask(TestDns.query(52, "allowed.example.com", TestDns.A)), "still blocked");
-        assertEquals(2L, upstream_.count("allowed.example.com"), "from the cache");
+        assertEquals(ImmutableList.of(), ask(TestDns.ednsQuery(52, "allowed.example.com", TestDns.A, 1232, false)),
+                "still blocked");
+        assertEquals(2L, upstream_.count("allowed.example.com"), "from the cache, with EDNS or without");
 
         // Allowed upstream: refreshed, in any case and with a trailing dot, it's asked again at once.
         address_.set("192.0.2.9");
@@ -86,15 +87,15 @@ public final class CacheRefreshEndToEndTest extends AbstractEndToEndTest {
         // The fresh answers are cached: no client waited, and none asks upstream now.
         assertEquals(ImmutableList.of("192.0.2.9"), ask(TestDns.query(53, "allowed.example.com", TestDns.A)));
         assertEquals(ImmutableList.of("192.0.2.9"),
-                ask(TestDns.ednsQuery(54, "allowed.example.com", TestDns.A, 1232, false)));
+                ask(TestDns.ednsQuery(54, "allowed.example.com", TestDns.A, 1232, true)));
         assertEquals(4L, upstream_.count("allowed.example.com"));
         final JsonNode cache = getJson("/cache?filter=allowed.example.com");
         assertEquals(2, cache.path("matched").asInt());
         cache.path("entries").forEach(e -> assertEquals("answer", e.path("kind").asText(), e.toString()));
-        // Only the copy asked with EDNS says so.
+        // Only the copy asked for DNSSEC records says so.
         final ImmutableSet.Builder<String> flags = ImmutableSet.builder();
         cache.path("entries").forEach(e -> flags.add(e.path("flags").toString()));
-        assertEquals(ImmutableSet.of("[]", "[\"EDNS\"]"), flags.build());
+        assertEquals(ImmutableSet.of("[]", "[\"DNSSEC\"]"), flags.build());
     }
 
     @Test

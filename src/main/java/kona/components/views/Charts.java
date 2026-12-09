@@ -26,7 +26,9 @@
 
 package kona.components.views;
 
+import com.google.common.collect.ImmutableList;
 import kona.engine.metrics.RateMeter;
+import kona.engine.metrics.UpstreamMeter;
 
 import java.util.Arrays;
 import java.util.List;
@@ -36,7 +38,8 @@ import java.util.Locale;
  * The 24-hour charts, drawn here as SVG polylines so the front end only scales them to the page:
  * the overview's, from {@link RateMeter.Day}'s minutes, and each client's, from its quarter hours.
  * The query lines sum their buckets into the chart's points, all on one scale; the overview's
- * upstream latency is a line on a scale of its own.
+ * upstream latency is a line on a scale of its own. Also the overview's share of queries answered
+ * from the cache, and each upstream server's response time.
  */
 /* package */ final class Charts {
 
@@ -57,6 +60,19 @@ import java.util.Locale;
     private static final double LATENCY_HEADROOM = 1.25;
 
     private static final long NONE = -1L;
+
+    /**
+     * Shares are drawn in tenths of a percent, so the line moves smoothly.
+     */
+    private static final long PER_MILLE = 1_000L;
+
+    /**
+     * How many CSS classes there are for upstream servers' lines ("server-0" ...): more servers
+     * take them round again.
+     */
+    private static final int SERVER_CLASSES = 4;
+
+    private static final int HOUR_MINUTES = 60;
 
     private Charts() {
     }
@@ -109,6 +125,94 @@ import java.util.Locale;
     }
 
     /**
+     * The overview's chart of where answers came from without asking upstream: of the queries
+     * answered from the hosts file, the cache or upstream, the share the cache answered, and the
+     * share the hosts file did, each from 0 (the foot) to 100% (the top), broken where there were
+     * none.
+     */
+    /* package */ static View.CacheDay cacheDay(
+            final RateMeter.Day day,
+            final View.Chart chart) {
+        final long[] cached = downsample(day.fromCache(), chart.points());
+        final long[] hosts = downsample(day.fromHosts(), chart.points());
+        final long[] upstream = downsample(day.fromUpstream(), chart.points());
+        final long[] cacheShares = new long[chart.points()];
+        final long[] hostsShares = new long[chart.points()];
+        for (int i = 0; i < cacheShares.length; i++) {
+            final long total = cached[i] + hosts[i] + upstream[i];
+            cacheShares[i] = total == 0 ? NONE : cached[i] * PER_MILLE / total;
+            hostsShares[i] = total == 0 ? NONE : hosts[i] * PER_MILLE / total;
+        }
+        final Shares whole = shares(day, 0);
+        final Shares hour = shares(day, Math.max(0, day.fromCache().size() - HOUR_MINUTES));
+        final String summary = whole.total() == 0 ? "Last 24 hours: nothing answered from here or upstream yet"
+                : "Last 24 hours: of " + Formats.count(whole.total()) + " queries answered, " + whole.cache()
+                + " from the cache and " + whole.hosts() + " from the hosts file; in the last hour, "
+                + hour.cache() + " and " + hour.hosts();
+        return new View.CacheDay(whole.cache(), hour.cache(), whole.hosts(), hour.hosts(),
+                line(cacheShares, PER_MILLE, chart), line(hostsShares, PER_MILLE, chart), summary, chart);
+    }
+
+    /**
+     * Of the queries answered from the hosts file, the cache or upstream, from minute {@code from}
+     * on, the shares from the cache and the hosts file, e.g. "81%", or "–" for none.
+     */
+    private record Shares(
+            long total,
+            String cache,
+            String hosts) {
+
+    }
+
+    private static Shares shares(
+            final RateMeter.Day day,
+            final int from) {
+        final long cached = sum(day.fromCache().subList(Math.min(from, day.fromCache().size()),
+                day.fromCache().size()));
+        final long hosts = sum(day.fromHosts().subList(Math.min(from, day.fromHosts().size()),
+                day.fromHosts().size()));
+        final long total = cached + hosts + sum(day.fromUpstream().subList(Math.min(from, day.fromUpstream().size()),
+                day.fromUpstream().size()));
+        return new Shares(total, total == 0 ? "–" : Formats.share(cached, total),
+                total == 0 ? "–" : Formats.share(hosts, total));
+    }
+
+    /**
+     * The overview's chart of each upstream server's median response time, all on one scale, with
+     * a dot at the foot for each point it failed questions in.
+     *
+     * @param servers what each server is called on the page, in {@code days}' order
+     */
+    /* package */ static View.UpstreamsDay upstreamsDay(
+            final List<UpstreamMeter.Day> days,
+            final List<String> servers,
+            final View.Chart chart) {
+        final List<long[]> medians = days.stream()
+                .map(d -> medianPerPoint(d.micros(), chart.points()))
+                .collect(ImmutableList.toImmutableList());
+        final long highest = medians.stream().flatMapToLong(Arrays::stream).max().orElse(NONE);
+        final double scale = Math.max(1L, highest) * LATENCY_HEADROOM;
+        final ImmutableList.Builder<View.UpstreamDay> lines = ImmutableList.builderWithExpectedSize(days.size());
+        final StringBuilder summary = new StringBuilder("Last 24 hours, each upstream server's median response time");
+        for (int i = 0; i < days.size(); i++) {
+            final UpstreamMeter.Day day = days.get(i);
+            final long typical = median(day.micros());
+            final long answered = sum(day.answered());
+            final long failed = sum(day.failed());
+            final String server = i < servers.size() ? servers.get(i) : day.server();
+            final String typicalLatency = typical == NONE ? "–" : Formats.latency(typical);
+            summary.append(i == 0 ? ": " : "; ").append(server).append(' ').append(typicalLatency).append(", ")
+                    .append(Formats.count(failed)).append(" of ").append(Formats.count(answered + failed))
+                    .append(" questions failed");
+            lines.add(new View.UpstreamDay(server, "server-" + i % SERVER_CLASSES, typicalLatency,
+                    Formats.count(answered), Formats.count(failed), line(medians.get(i), scale, chart),
+                    footDots(downsample(day.failed(), chart.points()), chart)));
+        }
+        return new View.UpstreamsDay(lines.build(), highest == NONE ? "" : Formats.latency(Math.round(scale)),
+                summary.toString(), chart);
+    }
+
+    /**
      * Sums the minutes into {@code count} points, the oldest first.
      */
     /* package */ static long[] downsample(
@@ -148,8 +252,7 @@ import java.util.Locale;
     }
 
     /**
-     * A latency line: each point scaled to the highest (with headroom), and broken (a new subpath)
-     * wherever there was none, so a quiet hour isn't drawn as zero. Empty if there's nothing.
+     * A latency line: each point scaled to the highest (with headroom). Empty if there's nothing.
      */
     private static String latencyLine(
             final long[] medians,
@@ -158,17 +261,48 @@ import java.util.Locale;
         if (highest == NONE) {
             return "";
         }
+        return line(medians, Math.max(1L, highest) * LATENCY_HEADROOM, chart);
+    }
+
+    /**
+     * A dot at the foot of the chart for each point that isn't 0; empty if none.
+     */
+    private static String footDots(
+            final long[] counts,
+            final View.Chart chart) {
+        final double step = (double) chart.width() / (counts.length - 1);
+        final StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < counts.length; i++) {
+            if (counts[i] > 0) {
+                final String xy = String.format(Locale.US, "%.1f,%.1f", i * step, chart.height() - 1.0);
+                if (!sb.isEmpty()) {
+                    sb.append(' ');
+                }
+                // A zero-length segment, which the round line cap draws as a dot.
+                sb.append('M').append(xy).append(" L").append(xy);
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * A line as an SVG path, {@code scale} at the top and 0 at the foot, broken (a new subpath)
+     * wherever a point is -1, so a quiet hour isn't drawn as zero. Empty if every point is -1.
+     */
+    private static String line(
+            final long[] values,
+            final double scale,
+            final View.Chart chart) {
         final double height = chart.height() - 2.0;
-        final double scale = Math.max(1L, highest) * LATENCY_HEADROOM;
-        final double step = (double) chart.width() / (medians.length - 1);
-        final StringBuilder sb = new StringBuilder(medians.length * 12);
+        final double step = (double) chart.width() / (values.length - 1);
+        final StringBuilder sb = new StringBuilder(values.length * 12);
         boolean drawing = false;
-        for (int i = 0; i < medians.length; i++) {
-            if (medians[i] == NONE) {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == NONE) {
                 drawing = false;
                 continue;
             }
-            final double y = 1.0 + height - medians[i] * height / scale;
+            final double y = 1.0 + height - values[i] * height / scale;
             final String xy = String.format(Locale.US, "%.1f,%.1f", i * step, y);
             if (!sb.isEmpty()) {
                 sb.append(' ');

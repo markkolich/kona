@@ -39,8 +39,10 @@ import java.util.OptionalLong;
 /**
  * Upstream answers, kept for as long as their TTLs say (as dnsmasq's cache does), so the same
  * question soon after is answered without asking again. Least recently used answers go first once
- * it holds {@code capacity}. Each answer is kept whole, as the upstream sent it, and served with
- * its TTLs counted down by the time it has been cached.
+ * it holds {@code capacity}. Each answer is kept whole, as the upstream sent it but for its EDNS
+ * OPT record, which describes the upstream's EDNS rather than the answer: one copy serves clients
+ * with EDNS and without, the resolver adding an OPT record of its own for those that sent one. It
+ * is served with its TTLs counted down by the time it has been cached.
  *
  * <p>Only clean answers are cached: NOERROR with records, and, if {@code negative}, NXDOMAIN or
  * no records for the type, for their SOA's negative TTL (RFC 2308); never SERVFAIL, a truncated
@@ -53,9 +55,10 @@ import java.util.OptionalLong;
  *
  * <p>With {@code staleMillis}, an answer is kept that long past its expiry, to be served while
  * upstream fails (RFC 8767's serve-stale): only after a question for it fails, every TTL
- * {@link #STALE_TTL_SECONDS}. With {@code prefetch}, an answer asked for in the last tenth of its
- * life is refreshed once ahead of time ({@link #takePrefetch}), so names in use rarely wait on
- * upstream.
+ * {@link #STALE_TTL_SECONDS}; or, with {@code serveExpired}, whenever it's asked for, while the
+ * resolver refreshes it from upstream ({@link #expired}). With {@code prefetch}, an answer asked
+ * for in the last tenth of its life is refreshed once ahead of time ({@link #takePrefetch}), so
+ * names in use rarely wait on upstream.
  *
  * <p>Times are the event loop's monotonic milliseconds. Confined to the event loop.
  */
@@ -97,6 +100,7 @@ public final class ResponseCache {
     private final long noRecordsMinTtlSeconds_;
     private final long notFoundMinTtlSeconds_;
     private final long staleMillis_;
+    private final boolean serveExpired_;
     private final boolean prefetch_;
     private final Map<Key, Entry> entries_;
 
@@ -107,12 +111,12 @@ public final class ResponseCache {
 
     /**
      * What an answer is cached under: the question, and what the client asked for that changes the
-     * answer (an EDNS OPT record in it, DNSSEC records, unchecked answers).
+     * answer (DNSSEC records, unchecked answers). Whether the query had an EDNS OPT record doesn't:
+     * the answer is kept without one, and the resolver gives one to the clients that sent one.
      *
      * @param name lower case, without the trailing dot
      * @param type its record type
      * @param dnsClass its class
-     * @param edns whether the query had an OPT record, so the answer has one too
      * @param dnssecOk the DO bit: DNSSEC records wanted
      * @param checkingDisabled the CD bit: answers that failed DNSSEC validation wanted too
      */
@@ -120,7 +124,6 @@ public final class ResponseCache {
             String name,
             int type,
             int dnsClass,
-            boolean edns,
             boolean dnssecOk,
             boolean checkingDisabled) {
 
@@ -220,6 +223,8 @@ public final class ResponseCache {
      *     least this long, whatever their SOA says, at most {@code maxTtlSeconds}; 0 for as it says
      * @param notFoundMinTtlSeconds and "not found" answers (NXDOMAIN) this long
      * @param staleMillis how long past its expiry an answer is kept to be served stale; 0 for never
+     * @param serveExpired whether an expired answer still kept is served whenever it's asked for,
+     *     while it's refreshed, rather than only when upstream fails
      * @param prefetch whether answers in use are refreshed ahead of their expiry
      */
     public ResponseCache(
@@ -230,6 +235,7 @@ public final class ResponseCache {
             final long noRecordsMinTtlSeconds,
             final long notFoundMinTtlSeconds,
             final long staleMillis,
+            final boolean serveExpired,
             final boolean prefetch) {
         capacity_ = capacity;
         minTtlSeconds_ = minTtlSeconds;
@@ -238,6 +244,7 @@ public final class ResponseCache {
         noRecordsMinTtlSeconds_ = Math.max(0L, noRecordsMinTtlSeconds);
         notFoundMinTtlSeconds_ = Math.max(0L, notFoundMinTtlSeconds);
         staleMillis_ = Math.max(0L, staleMillis);
+        serveExpired_ = serveExpired;
         prefetch_ = prefetch;
         entries_ = new LinkedHashMap<>(16, LOAD_FACTOR, true) {
             @Override
@@ -315,6 +322,17 @@ public final class ResponseCache {
     }
 
     /**
+     * With {@code serveExpired}, the expired answer for {@code key}, if it's still kept: to serve
+     * at once, every TTL {@link #STALE_TTL_SECONDS}, while the resolver refreshes it from
+     * upstream. Null without {@code serveExpired}, as {@link #stale} is otherwise.
+     */
+    public Message expired(
+            final Key key,
+            final long now) {
+        return serveExpired_ ? stale(key, now) : null;
+    }
+
+    /**
      * Whether an expired answer for {@code key} is kept to be served stale, without counting a hit
      * or a miss: what the lookup page shows. Like {@link #peek}, it marks the answer recently used.
      */
@@ -363,15 +381,17 @@ public final class ResponseCache {
     }
 
     /**
-     * Caches {@code response} under {@code key} if it may be cached.
+     * Caches {@code response} under {@code key} if it may be cached, without its OPT record. One
+     * that can't be taken out cleanly ({@link Message#withoutOpt}) isn't cached.
      *
      * @return whether it was
      */
     public boolean put(
             final Key key,
-            final Message response,
+            final Message upstream,
             final long now) {
-        if (capacity_ <= 0 || response.isTruncated() || response.length() > MAX_CACHED_LENGTH) {
+        final Message response = upstream.withoutOpt();
+        if (capacity_ <= 0 || response == null || response.isTruncated() || response.length() > MAX_CACHED_LENGTH) {
             return false;
         }
         final OptionalLong lifetime;
@@ -437,33 +457,35 @@ public final class ResponseCache {
     /**
      * Puts back what {@link #save} gave, Kona having been down {@code downMillis} since: each answer
      * that much older, and gone if it has since expired and is no longer kept to be served stale.
+     * Answers saved with an OPT record (before answers were kept without) lose it.
      *
-     * @return how many answers were put back
+     * @return how many answers it holds now
      */
     public int restore(
             final List<Saved> saved,
             final long now,
             final long downMillis) {
-        int restored = 0;
         for (final Saved s : saved) {
             final long remaining = s.remainingMillis() - downMillis;
             if (remaining <= -staleMillis_ || capacity_ <= 0) {
                 continue;
             }
             try {
-                entries_.put(s.key(), new Entry(Message.parse(s.message()), now - s.ageMillis() - downMillis,
+                final Message message = Message.parse(s.message());
+                final Message bare = message.withoutOpt();
+                // Two saved under keys that are now one (with EDNS and without): the later one stays.
+                entries_.put(s.key(), new Entry(bare != null ? bare : message, now - s.ageMillis() - downMillis,
                         now + remaining));
-                restored++;
             } catch (final DnsWireException e) {
                 // Not an answer Kona can read: left out.
             }
         }
-        return restored;
+        return entries_.size();
     }
 
     /**
      * Forgets every answer to {@code name}'s {@code type} records, whatever else it was cached under
-     * (EDNS, DO, CD), expired or not.
+     * (DO, CD), expired or not.
      *
      * @return what they were cached under
      */

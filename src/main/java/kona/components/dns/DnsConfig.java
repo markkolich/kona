@@ -117,6 +117,12 @@ public interface DnsConfig {
      */
     Duration getCacheStale();
 
+    /**
+     * Whether an expired answer still kept ({@link #getCacheStale}) is served at once whenever it's
+     * asked for, and refreshed from upstream behind it, rather than only when upstream fails.
+     */
+    boolean isCacheServeExpired();
+
     boolean isCachePrefetch();
 
     Rules getRules();

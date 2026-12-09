@@ -26,16 +26,21 @@
 
 package kona.engine.state;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableList;
 import kona.engine.dns.cache.ResponseCache;
 import kona.engine.metrics.ClientHistory;
 import kona.engine.metrics.Outcome;
 import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.RateMeter;
+import kona.engine.metrics.UpstreamMeter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -56,6 +61,13 @@ public final class StateFileTest {
         final RateMeter meter = new RateMeter(0L);
         meter.add(1_000L, Outcome.FORWARDED);
         meter.upstreamLatency(1_000L, 30_000L);
+        meter.answered(1_000L, true);
+        meter.answered(1_000L, false);
+        meter.add(1_000L, Outcome.HOSTS);
+        final UpstreamMeter upstreams = new UpstreamMeter(ImmutableList.of(new InetSocketAddress("192.0.2.53", 853)),
+                0L);
+        upstreams.answered(0, 1_000L, 21_000L);
+        upstreams.failed(0, 1_000L);
         final ClientHistory clients = new ClientHistory();
         clients.add(1_000L, SAVED, "192.168.77.11", Outcome.BLOCKED);
         final QueryLog log = new QueryLog(10);
@@ -64,9 +76,9 @@ public final class StateFileTest {
         log.add(SAVED, "192.168.77.11", "TCP", "ads.example.com", "AAAA", Outcome.BLOCKED, null,
                 ImmutableList.of(), null, 200L, "in the hosts file as 0.0.0.0");
         final ResponseCache.Saved answer = new ResponseCache.Saved(
-                new ResponseCache.Key("foobar.example.com", 1, 1, true, false, false), new byte[] {1, 2, 3}, 5_000L,
+                new ResponseCache.Key("foobar.example.com", 1, 1, false, false), new byte[] {1, 2, 3}, 5_000L,
                 295_000L);
-        return new StateFile.Snapshot(SAVED, ImmutableList.of(answer), meter.day(1_000L),
+        return new StateFile.Snapshot(SAVED, ImmutableList.of(answer), meter.day(1_000L), upstreams.day(1_000L),
                 clients.snapshots(1_000L), log.all());
     }
 
@@ -85,10 +97,33 @@ public final class StateFileTest {
         assertEquals(5_000L, answer.ageMillis());
         assertEquals(295_000L, answer.remainingMillis());
         assertEquals(written.day(), read.day());
+        assertEquals(written.upstreams(), read.upstreams());
+        assertEquals("192.0.2.53:853", read.upstreams().get(0).server());
         assertEquals(written.clients(), read.clients());
         assertEquals(written.queries(), read.queries());
         assertNull(read.queries().get(1).rcode());
         assertNull(read.queries().get(0).detail());
+    }
+
+    @Test
+    public void readsAFileSavedBeforeUpstreamsAndTheCacheAndHostsSharesWereKept(
+            @TempDir final Path dir) throws Exception {
+        StateFile.write(dir, snapshot());
+        final Path file = dir.resolve(StateFile.FILE_NAME);
+        // As an older Kona wrote it: no upstreams, no cache or hosts file share, and answers under "edns" too.
+        final ObjectMapper mapper = new ObjectMapper();
+        final ObjectNode json = (ObjectNode) mapper.readTree(file.toFile());
+        json.remove("upstreams");
+        ((ObjectNode) json.get("day")).remove(ImmutableList.of("fromCache", "fromUpstream", "fromHosts"));
+        ((ObjectNode) ((ArrayNode) json.get("cache")).get(0)).put("edns", true);
+        Files.writeString(file, mapper.writeValueAsString(json));
+
+        final StateFile.Snapshot read = StateFile.read(dir).orElseThrow();
+        assertEquals(ImmutableList.of(), read.upstreams());
+        assertEquals(ImmutableList.of(), read.day().fromCache());
+        assertEquals(ImmutableList.of(), read.day().fromHosts());
+        assertEquals(RateMeter.DAY_MINUTES, read.day().here().size(), "the rest of the day still read");
+        assertEquals(new ResponseCache.Key("foobar.example.com", 1, 1, false, false), read.cache().get(0).key());
     }
 
     @Test

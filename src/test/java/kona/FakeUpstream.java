@@ -306,7 +306,7 @@ public final class FakeUpstream implements AutoCloseable {
     public static void forge(
             final byte[] message,
             final InetSocketAddress to) throws IOException {
-        try (DatagramSocket forger = new DatagramSocket()) {
+        try (DatagramSocket forger = TestDns.loopbackSocket()) {
             forger.send(new DatagramPacket(message, message.length, to));
         }
     }

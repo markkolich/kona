@@ -28,6 +28,7 @@ package kona.components.views;
 
 import com.google.common.collect.ImmutableList;
 import kona.engine.metrics.RateMeter;
+import kona.engine.metrics.UpstreamMeter;
 import org.junit.jupiter.api.Test;
 
 import java.util.Collections;
@@ -56,7 +57,8 @@ public final class ChartsTest {
         final List<Long> upstream = minutes(RateMeter.DAY_MINUTES - 1, RateMeter.DAY_MINUTES, 15L);
         final List<Long> blocked = minutes(0, 0, 0L);
         final View.Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, here, upstream, blocked,
-                minutes(0, RateMeter.DAY_MINUTES, -1L)), Charts.DAY_CHART);
+                minutes(0, RateMeter.DAY_MINUTES, -1L), minutes(0, 0, 0L), minutes(0, 0, 0L),
+                minutes(0, 0, 0L)), Charts.DAY_CHART);
         final String[] herePoints = day.here().split(" ");
         assertEquals(96, herePoints.length);
         assertEquals("0.0,1.0", herePoints[0], "the peak, at the top");
@@ -83,7 +85,8 @@ public final class ChartsTest {
         micros[RateMeter.DAY_MINUTES - 1] = 40_000L;
         final List<Long> none = minutes(0, 0, 0L);
         final View.Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, none, none, none,
-                ImmutableList.copyOf(micros)), Charts.DAY_CHART);
+                ImmutableList.copyOf(micros), minutes(0, 0, 0L), minutes(0, 0, 0L),
+                minutes(0, 0, 0L)), Charts.DAY_CHART);
         // Two subpaths, each a point drawn as a dot: 40 ms (the highest) at 70 / 1.25 = 56 up.
         assertEquals("M0.0,43.0 L0.0,43.0 M288.0,15.0 L288.0,15.0", day.latency());
         assertEquals("20 ms", day.typicalLatency());
@@ -94,11 +97,107 @@ public final class ChartsTest {
     public void drawsAQuietDayFlat() {
         final List<Long> none = minutes(0, 0, 0L);
         final View.Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, none, none, none,
-                minutes(0, RateMeter.DAY_MINUTES, -1L)), Charts.DAY_CHART);
+                minutes(0, RateMeter.DAY_MINUTES, -1L), minutes(0, 0, 0L), minutes(0, 0, 0L),
+                minutes(0, 0, 0L)), Charts.DAY_CHART);
         for (final String point : day.blocked().split(" ")) {
             assertTrue(point.endsWith(",71.0"), point);
         }
         assertEquals("Last 24 hours: 0 queries answered here, 0 by upstream, 0 blocked", day.summary());
+    }
+
+    @Test
+    public void drawsTheShareAnsweredFromTheCache() {
+        // The first quarter hour, 3 of 4 from the cache; the last hour, all 10 from the cache.
+        final List<Long> cached = ImmutableList.<Long>builder().addAll(minutes(0, 15, 3L).subList(0, 15))
+                .addAll(minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60))
+                .addAll(minutes(0, 60, 10L).subList(0, 60))
+                .build();
+        final List<Long> upstream = minutes(0, 15, 1L);
+        final View.CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
+                minutes(0, 0, 0L), minutes(0, 0, 0L), minutes(0, 0, -1L), cached, upstream, minutes(0, 0, 0L)),
+                Charts.DAY_CHART);
+        assertEquals("98%", cache.day(), "645 of 660");
+        assertEquals("100%", cache.lastHour());
+        // 75% three quarters of the way up the 70 between 1 and 71; broken through the quiet hours,
+        // then 100% at the top for the last hour's four points.
+        assertTrue(cache.line().startsWith("M0.0,18.5 L0.0,18.5 M"), cache.line());
+        assertTrue(cache.line().endsWith("L288.0,1.0"), cache.line());
+        assertEquals(2, cache.line().split("M").length - 1, "two subpaths");
+        assertTrue(cache.summary().contains("of 660 queries answered, 98% from the cache and 0% from the hosts file"),
+                cache.summary());
+        assertTrue(cache.hostsLine().startsWith("M0.0,71.0 L0.0,71.0 M"), "the hosts file's 0%, along the foot");
+        assertTrue(cache.hostsLine().endsWith("L288.0,71.0"), cache.hostsLine());
+    }
+
+    @Test
+    public void drawsTheHostsFilesShareBesideTheCaches() {
+        // The first quarter hour, 2 a minute from the cache, 1 from the hosts file and 1 by upstream;
+        // the last hour, 3 a minute from the hosts file and 1 by upstream.
+        final List<Long> hosts = ImmutableList.<Long>builder().addAll(minutes(0, 15, 1L).subList(0, 15))
+                .addAll(minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60))
+                .addAll(minutes(0, 60, 3L).subList(0, 60))
+                .build();
+        final List<Long> upstream = ImmutableList.<Long>builder().addAll(minutes(0, 15, 1L).subList(0, 15))
+                .addAll(minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60))
+                .addAll(minutes(0, 60, 1L).subList(0, 60))
+                .build();
+        final View.CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
+                minutes(0, 0, 0L), minutes(0, 0, 0L), minutes(0, 0, -1L), minutes(0, 15, 2L), upstream, hosts),
+                Charts.DAY_CHART);
+        // 30 from the cache, 195 from the hosts file and 75 by upstream: 300.
+        assertEquals("10%", cache.day());
+        assertEquals("65%", cache.hostsDay());
+        assertEquals("0%", cache.lastHour());
+        assertEquals("75%", cache.hostsLastHour());
+        // Each a share of all three: the cache 50% then 0%, the hosts file 25% then 75%.
+        assertTrue(cache.line().startsWith("M0.0,36.0 L0.0,36.0 M"), cache.line());
+        assertTrue(cache.line().endsWith("L288.0,71.0"), cache.line());
+        assertTrue(cache.hostsLine().startsWith("M0.0,53.5 L0.0,53.5 M"), cache.hostsLine());
+        assertTrue(cache.hostsLine().endsWith("L288.0,18.5"), cache.hostsLine());
+        assertTrue(cache.summary().endsWith("in the last hour, 0% and 75%"), cache.summary());
+    }
+
+    @Test
+    public void drawsNoShareBeforeAnythingWasAnswered() {
+        final View.CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
+                minutes(0, 0, 0L), minutes(0, 0, 0L), minutes(0, 0, -1L), minutes(0, 0, 0L), minutes(0, 0, 0L),
+                minutes(0, 0, 0L)), Charts.DAY_CHART);
+        assertEquals("–", cache.day());
+        assertEquals("–", cache.lastHour());
+        assertEquals("–", cache.hostsDay());
+        assertEquals("", cache.line());
+        assertEquals("", cache.hostsLine());
+    }
+
+    @Test
+    public void drawsEachUpstreamServerOnOneScaleWithItsFailures() {
+        // One server 20 ms all day and never failing; the other 40 ms in the last quarter hour only,
+        // failing a question in its first quarter hour.
+        final UpstreamMeter.Day fast = new UpstreamMeter.Day("192.0.2.53:853", minutes(0, RateMeter.DAY_MINUTES,
+                20_000L), minutes(0, RateMeter.DAY_MINUTES, 1L), minutes(0, 0, 0L));
+        final List<Long> slowMicros = minutes(0, RateMeter.DAY_MINUTES - 15, -1L).stream()
+                .map(m -> m == 0L ? 40_000L : m)
+                .collect(ImmutableList.toImmutableList());
+        final UpstreamMeter.Day slow = new UpstreamMeter.Day("192.0.2.54:853", slowMicros,
+                minutes(RateMeter.DAY_MINUTES - 15, RateMeter.DAY_MINUTES, 1L), minutes(0, 1, 2L));
+        final View.UpstreamsDay upstreams = Charts.upstreamsDay(ImmutableList.of(fast, slow),
+                ImmutableList.of("192.0.2.53", "192.0.2.54"), Charts.DAY_CHART);
+        assertEquals("50 ms", upstreams.scale(), "the highest, 40 ms, with room above it");
+        final View.UpstreamDay first = upstreams.servers().get(0);
+        assertEquals("192.0.2.53", first.server());
+        assertEquals("server-0", first.name());
+        assertEquals("20 ms", first.typical());
+        assertEquals("1,440", first.answered());
+        assertEquals("0", first.failed());
+        assertTrue(first.line().startsWith("M0.0,43.0 L"), "20 ms is 28 of 70 up: " + first.line());
+        assertEquals("", first.failures());
+        final View.UpstreamDay second = upstreams.servers().get(1);
+        assertEquals("server-1", second.name());
+        assertEquals("40 ms", second.typical());
+        assertEquals("2", second.failed());
+        assertEquals("M288.0,15.0 L288.0,15.0", second.line(), "the last point only, 56 of 70 up");
+        assertEquals("M0.0,71.0 L0.0,71.0", second.failures(), "a dot at the foot of the first point");
+        assertTrue(upstreams.summary().contains("192.0.2.54 40 ms, 2 of 17 questions failed"), upstreams.summary());
     }
 
 }

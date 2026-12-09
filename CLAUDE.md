@@ -45,7 +45,7 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   reads it through `DnsServer.call(...)`. The hosts file is read at startup and re-read by a watcher thread
   (`kona.hosts.reload-interval`) when its mtime or size changes, then swapped in on the loop. With
   `kona.state.dir` set (`/run/kona` in `tools/kona.service`, a RAM disk systemd keeps across restarts), the
-  cache, the 24-hour history, `ClientHistory` and the `QueryLog` are saved there (`kona.state.json`, JSON
+  cache, the 24-hour history (`RateMeter`, `UpstreamMeter`), `ClientHistory` and the `QueryLog` are saved there (`kona.state.json`, JSON
   readable with jq, objects indented and arrays on one line) by `engine/state/StateFile` every
   `kona.state.save-interval` and once more in `destroy()` (copied on the loop, written on the background
   thread), and restored in the constructor before the sockets bind, aged by the wall-clock time since:
@@ -72,11 +72,19 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     to every upstream at once (dnsmasq's all-servers), and the first good answer wins; SERVFAIL/REFUSED only
     if nothing better arrives before `kona.upstream.timeout`. Answers must come from a server asked, with the
     ID and question asked; anything else counts as rejected. TC → asked again over TCP of that server.
+    After the winner, the exchange keeps listening (its UDP socket, its TLS tickets) until every server
+    has answered or the timeout, only to time each one for `UpstreamMeter`; a server still silent then
+    counts as a timeout even though another's answer was used. Always asked with EDNS (the Resolver's
+    `upstreamEdns`), whatever the client sent. Every server on 127.0.0.1 → the socket binds 127.0.0.1 too
+    (see the macOS port gotcha below).
     With `kona.upstream.tls-name` set, every server is asked over TLS instead (no UDP, no TC retry), each
     through its `TlsConnection`: one connection kept open (closed after 30 s with nothing live), questions
     pipelined and matched by ID and question, one connect at a time and nothing remembered of a failed
-    one (so a clock fixed by NTP heals by itself). A question that gives up keeps its ID reserved
-    ("abandoned") until its late answer arrives (dropped quietly, not rejected) or the connection closes.
+    one (so a clock fixed by NTP heals by itself). A question that gives up (at the timeout: not when
+    another server wins, since its answer is still timed) keeps its ID reserved ("abandoned") until its
+    late answer arrives (dropped quietly, not rejected) or the connection closes. So a question queued on a
+    connection still being set up when another server wins is sent once it's up, only to be timed, and that
+    time includes the handshake (the minute's median absorbs it).
     A close mid-question re-asks it once, only if it went out on a connection that had already answered
     and still has time. One shared JDK `SslContext`, default trust, hostname verification, the name as SNI
     (`newHandler(alloc, name, port)`). Tests trust the fake servers through `javax.net.ssl.trustStore`
@@ -89,20 +97,29 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   - `engine/hosts/EtcHosts`: an immutable parsed hosts file. Names are lower cased; an address's first name
     answers its PTR; a name whose addresses are all 0.0.0.0/:: is blocked; blocklist entries share one
     `Entry`. Bad lines and names are skipped and counted.
-  - `engine/dns/cache/ResponseCache`: LRU of whole upstream answers keyed by name, type, class, EDNS, DO and CD;
-    TTLs clamped to `min-ttl`/`max-ttl` when stored and counted down when served. Negative answers only with
+  - `engine/dns/cache/ResponseCache`: LRU of whole upstream answers keyed by name, type, class, DO and CD, not
+    EDNS: kept without upstream's OPT record (`Message.withoutOpt`; one that can't come out cleanly isn't
+    cached), and `Resolver.forClient` adds Kona's own (`Message.withOpt`, the client's DO bit) for a client
+    that sent one, so one copy serves both. Upstream's OPT options (padding over TLS, cookies, extended
+    errors) never reach clients. TTLs clamped to `min-ttl`/`max-ttl` when stored and counted down when served. Negative answers only with
     `kona.cache.negative` and an SOA, for its negative TTL; "no records" ones (NOERROR, none of the type: HTTPS,
     say) at least `kona.cache.no-records-min-ttl`, NXDOMAIN ones at least `kona.cache.not-found-min-ttl`. Expired answers are kept `kona.cache.stale` longer (RFC 8767, and
     saved across restarts with a negative `remainingMillis`): `Resolver.upstreamFailed` serves one when
     upstream times out or answers SERVFAIL/REFUSED, every TTL 30 s (`Outcome.STALE`, dropped again if it
     was a block), and for `FAILURE_RECHECK_MILLIS` after, at once (`staleAfterFailure`). With
+    `kona.cache.serve-expired`, any expired answer still kept is served at once (`ResponseCache.expired`,
+    `Outcome.STALE`, TTL 30 s) and asked of upstream again behind it, once (`askAhead`, while under half of
+    `max-pending` is in use; `Counters.expiredRefreshed`). With
     `kona.cache.prefetch`, a hit in the last tenth of an answer's life sends one refresh with no client
     waiting (`takePrefetch`, `Resolver.prefetch`), only while under half of `max-pending` is in use; its
     `pending_` entry has no waiters, so clients asking once the answer expires join it. The Resolver's
     clock is `NettyLoop::now` but in `ResolverTest` (`setClock`).
   - `engine/metrics/`: `QueryLog` (ring of the last `kona.query-log.size` queries with sequence numbers, for
     the live tail), `RateMeter` (queries per second by series for the live chart, and each minute of the
-    last 24 hours by series with its median upstream round trip, for the day chart), `ClientHistory` (each
+    last 24 hours by series with its median upstream round trip, for the day chart, and how many queries
+    answered came from the cache or upstream, `answered`, and from the hosts file, for the cache chart),
+    `UpstreamMeter` (each server's minutes: median response time, answered, failed), `MinuteMedians`
+    (a minute's median from a 256-value reservoir, 24 hours of them, for both), `ClientHistory` (each
     allowed client's quarter hours of the last 24 hours by series, at most 512 clients, the quietest
     dropped), `Outcome`. Saved across restarts with `kona.state.dir` (below); `QueryLog.after` skips slots
     nothing has filled, as a restore into a larger `query-log.size` leaves.
@@ -119,7 +136,9 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
 - **Front end**: `controllers/Index` renders `templates/index.ftl` for every GET
   outside `/api/` and `/static/`; the Vue 3 + vue-router app in `src/main/webapp/vue` (Vite 8) mounts on `#app`.
   `ViteManifest` reads `static/app/manifest.json` or points at the Vite dev server. Pages: `/` (overview:
-  tiles, `LiveRate.vue`, the 24-hour `DayChart.vue`, latest queries, top lists), `/queries` (live tail:
+  tiles, `LiveRate.vue`, the 24-hour `DayChart.vue`, `CacheChart.vue` (shares answered from the cache
+  and the hosts file, `Charts.cacheDay`), `UpstreamChart.vue` (each server's median response time on one scale, dots where it
+  failed, `Charts.upstreamsDay`), latest queries, top lists), `/queries` (live tail:
   polls `/queries?after=` every second, keeps 500 rows, pause, filter), `/clients` and `/clients/:address`
   (each client's `DayChart`, queries and top lists), `/cache` (every answer held, live every 3 s: kind, when
   added, when it expires; pause, filter; ↻ on a row refreshes it from upstream), `/hosts` (file stats and the lookup), `/config`,
@@ -162,6 +181,9 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
 - Curacao reads its configuration once per JVM: a fresh JVM per test class (surefire `reuseForks=false`).
   Tests override list settings with numbered system properties (`kona.upstream.servers.0`), which Typesafe
   Config reads as a list; each end-to-end test gets its own copy of `etc-hosts-test.txt` so it can change it.
+- Test sockets bind 127.0.0.1 (`TestDns.loopbackSocket`), never every address: Java's `new DatagramSocket()`
+  is dual-stack IPv6, and macOS gives such a socket a port a socket of 127.0.0.1 already holds (Kona's, or a
+  fake upstream's), whose answers then go to that socket instead. That was the "Receive timed out" flake.
 - Tests read answers with Netty's *response* decoder, which Kona's code never uses, and `FakeUpstream`
   builds answers byte by byte with compressed names, so they don't test Kona against itself.
 - curacao-jetty12-server requires a base resource: `src/main/webapp` from the source tree, or `webapp/` on

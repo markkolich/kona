@@ -46,6 +46,7 @@ import kona.engine.metrics.ClientHistory;
 import kona.engine.metrics.Outcome;
 import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.RateMeter;
+import kona.engine.metrics.UpstreamMeter;
 import kona.engine.dns.resolve.Resolver;
 import kona.engine.dns.upstream.Forwarder;
 
@@ -127,6 +128,7 @@ public final class Views {
             Resolver.Counters counters,
             RateMeter.Snapshot rate,
             RateMeter.Day day,
+            List<UpstreamMeter.Day> upstreams,
             List<QueryLog.QueryEvent> events,
             EtcHosts hosts) {
 
@@ -134,8 +136,8 @@ public final class Views {
 
     public View.Overview overview() throws Exception {
         final OverviewData data = dns_.call(() -> new OverviewData(dns_.getResolver().counters(),
-                dns_.getRate().snapshot(NettyLoop.now()),
-                dns_.getRate().day(NettyLoop.now()), dns_.getLog().all(), dns_.getResolver().getHosts()));
+                dns_.getRate().snapshot(NettyLoop.now()), dns_.getRate().day(NettyLoop.now()),
+                dns_.getUpstreamMeter().day(NettyLoop.now()), dns_.getLog().all(), dns_.getResolver().getHosts()));
         final Resolver.Counters counters = data.counters();
         final long queries = counters.queries();
         // Blocks upstream made once and then served from the cache count as answered here too.
@@ -172,8 +174,11 @@ public final class Views {
             warnings.add("The hosts file " + dns_.getConfig().getHostsFile() + " " + error
                     + ": every query is forwarded.");
         }
+        final List<String> servers = dns_.getUpstreams().stream().map(Formats::upstream).toList();
         return new View.Overview(Formats.duration(Duration.between(dns_.getStartedAt(), Instant.now())),
-                BuildVersion.getInstance().getBuildNumber(), tiles, Charts.day(data.day(), Charts.DAY_CHART), recent,
+                BuildVersion.getInstance().getBuildNumber(), tiles, Charts.day(data.day(), Charts.DAY_CHART),
+                Charts.cacheDay(data.day(), Charts.DAY_CHART),
+                Charts.upstreamsDay(data.upstreams(), servers, Charts.DAY_CHART), recent,
                 "the last " + Formats.count(events.size()) + " queries",
                 top(events, QueryLog.QueryEvent::name, e -> true, null),
                 top(events, QueryLog.QueryEvent::name,
@@ -396,17 +401,14 @@ public final class Views {
         final ResponseCache.Listed listed = classified.listed();
         final ResponseCache.Key key = listed.key();
         final ImmutableList.Builder<String> flags = ImmutableList.builder();
-        if (key.edns()) {
-            flags.add("EDNS");
-        }
         if (key.dnssecOk()) {
             flags.add("DNSSEC");
         }
         if (key.checkingDisabled()) {
             flags.add("CD");
         }
-        final String id = key.name() + "/" + key.type() + "/" + key.dnsClass() + "/" + key.edns() + "/"
-                + key.dnssecOk() + "/" + key.checkingDisabled();
+        final String id = key.name() + "/" + key.type() + "/" + key.dnsClass() + "/" + key.dnssecOk() + "/"
+                + key.checkingDisabled();
         final long ageMillis = data.now() - listed.storedMillis();
         final long untilMillis = listed.expiresMillis() - data.now();
         final String expires = untilMillis > 0L
@@ -467,6 +469,7 @@ public final class Views {
         rows.add(new View.Row("Failed on a bug (logged)", Formats.count(counters.failed())));
         rows.add(new View.Row("Waiting on upstream", String.valueOf(counters.pending())));
         rows.add(new View.Row("Refreshed before expiry (prefetch)", Formats.count(counters.prefetched())));
+        rows.add(new View.Row("Served expired, then refreshed", Formats.count(counters.expiredRefreshed())));
 
         final ResponseCache.Stats cache = data.cache();
         final String hits = Formats.count(cache.hits()) + " (" + Formats.share(cache.hits(),
