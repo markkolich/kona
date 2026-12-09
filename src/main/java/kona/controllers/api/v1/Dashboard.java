@@ -26,11 +26,14 @@
 
 package kona.controllers.api.v1;
 
+import com.google.common.net.MediaType;
 import curacao.annotations.Controller;
 import curacao.annotations.Injectable;
 import curacao.annotations.Route;
 import curacao.annotations.parameters.Path;
 import curacao.annotations.parameters.Query;
+import curacao.annotations.parameters.RequestBody;
+import curacao.annotations.parameters.convenience.ContentType;
 import curacao.entities.CuracaoEntity;
 import kona.components.KonaJacksonObjectMapper;
 import kona.components.views.View;
@@ -39,6 +42,7 @@ import kona.controllers.api.AbstractApiController;
 import kona.engine.dns.Names;
 import kona.engine.dns.RecordTypes;
 import kona.engine.metrics.RateMeter;
+import kona.entities.api.request.v1.CacheRefreshRequest;
 import kona.entities.api.response.ApiResponseEntity;
 import kona.entities.api.response.v1.StatusResponse;
 import org.apache.commons.lang3.StringUtils;
@@ -48,8 +52,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 import static curacao.annotations.Route.Method.GET;
+import static curacao.annotations.Route.Method.POST;
 import static curacao.core.servlet.HttpStatus.SC_BAD_REQUEST;
 import static curacao.core.servlet.HttpStatus.SC_NOT_FOUND;
+import static curacao.core.servlet.HttpStatus.SC_UNSUPPORTED_MEDIA_TYPE;
 
 /**
  * The pages as JSON: each route serves the record its page draws ({@link View}),
@@ -61,6 +67,9 @@ import static curacao.core.servlet.HttpStatus.SC_NOT_FOUND;
  *   curl http://localhost:8080/kona/api/v1/queries
  *   curl 'http://localhost:8080/kona/api/v1/queries?after=1234'
  *   curl http://localhost:8080/kona/api/v1/hosts
+ *   curl 'http://localhost:8080/kona/api/v1/cache?filter=example&amp;show=blocked'
+ *   curl -X POST -H 'Content-Type: application/json' -d '{"name": "example.com", "type": "A"}' \
+ *       http://localhost:8080/kona/api/v1/cache/refresh
  *   curl 'http://localhost:8080/kona/api/v1/lookup?name=example.com&amp;type=AAAA'
  *   curl http://localhost:8080/kona/api/v1/diagnostics
  * </pre>
@@ -69,6 +78,7 @@ import static curacao.core.servlet.HttpStatus.SC_NOT_FOUND;
 public final class Dashboard extends AbstractApiController {
 
     private static final int DEFAULT_QUERIES = 200;
+    private static final int DEFAULT_CACHE_ENTRIES = 500;
 
     private final Views views_;
 
@@ -155,10 +165,76 @@ public final class Dashboard extends AbstractApiController {
         return ok(client.get());
     }
 
+    /**
+     * What the cache holds, newest first: at most {@code limit} (500) answers whose name or records
+     * contain {@code filter}, of those {@code show} (all) lists: all, answers, blocked, negative or
+     * expired.
+     */
+    @Route(value = "^/api/v1/cache$",
+            methods = GET)
+    public CuracaoEntity cache(
+            @Query("filter") final String filter,
+            @Query("show") final String show,
+            @Query("limit") final Integer limit) throws Exception {
+        final Optional<Views.CacheShow> which = StringUtils.isBlank(show)
+                ? Optional.of(Views.CacheShow.ALL)
+                : Views.CacheShow.of(show.trim());
+        if (which.isEmpty()) {
+            return status(SC_BAD_REQUEST, new StatusResponse.Error("Show all, answers, blocked, negative or expired"));
+        }
+        return ok(views_.cache(filter, which.get(), limit == null ? DEFAULT_CACHE_ENTRIES : limit));
+    }
+
+    /**
+     * Forgets the cached answers to a name's records of a type and asks upstream again now, as
+     * JSON: {@code {"name": "example.com", "type": "A"}}. Only with {@code Content-Type:
+     * application/json}, which a form on another site can't send, nor a script without the
+     * browser first asking (and Kona not agreeing).
+     */
+    @Route(value = "^/api/v1/cache/refresh$",
+            methods = POST)
+    public CuracaoEntity refresh(
+            @ContentType final String contentType,
+            @RequestBody final CacheRefreshRequest request) throws Exception {
+        if (!isJson(contentType)) {
+            return status(SC_UNSUPPORTED_MEDIA_TYPE, new StatusResponse.Error("Send JSON: "
+                    + "{\"name\": \"example.com\", \"type\": \"A\"}"));
+        }
+        if (request == null || StringUtils.isBlank(request.name())
+                || !Names.isValid(Names.normalize(request.name().trim()))) {
+            return status(SC_BAD_REQUEST, new StatusResponse.Error("Give a name to refresh, e.g. "
+                    + "{\"name\": \"example.com\", \"type\": \"A\"}"));
+        }
+        final int type = StringUtils.isBlank(request.type()) ? RecordTypes.A : RecordTypes.parse(request.type());
+        if (type < 0) {
+            return status(SC_BAD_REQUEST, new StatusResponse.Error("Not a record type: " + request.type()));
+        }
+        final String name = Names.normalize(request.name().trim());
+        final int refreshed = views_.refresh(name, type);
+        if (refreshed == 0) {
+            return status(SC_NOT_FOUND, new StatusResponse.Error("No " + RecordTypes.name(type) + " answer for "
+                    + name + " in the cache"));
+        }
+        return ok(new StatusResponse.Refreshed(name, RecordTypes.name(type), refreshed));
+    }
+
     @Route(value = "^/api/v1/diagnostics$",
             methods = GET)
     public ApiResponseEntity<View.Diagnostics> diagnostics() throws Exception {
         return ok(views_.diagnostics());
+    }
+
+    private static boolean isJson(
+            final String contentType) {
+        if (contentType == null) {
+            return false;
+        }
+        try {
+            return MediaType.parse(contentType).withoutParameters().equals(MediaType.JSON_UTF_8.withoutParameters());
+        } catch (final IllegalArgumentException e) {
+            // Not a media type at all.
+            return false;
+        }
     }
 
     private static String decode(

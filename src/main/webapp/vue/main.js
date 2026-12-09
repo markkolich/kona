@@ -6,6 +6,7 @@ import OverviewView from './views/OverviewView.vue';
 import QueriesView from './views/QueriesView.vue';
 import ClientsView from './views/ClientsView.vue';
 import ClientView from './views/ClientView.vue';
+import CacheView from './views/CacheView.vue';
 import HostsView from './views/HostsView.vue';
 import ConfigView from './views/ConfigView.vue';
 import DiagnosticsView from './views/DiagnosticsView.vue';
@@ -35,6 +36,7 @@ const router = createRouter({
       component: ClientView,
       meta: { section: 'clients', title: (to) => to.params.address },
     },
+    { path: '/cache', name: 'cache', component: CacheView, meta: { section: 'cache', title: 'Cache' } },
     { path: '/hosts', name: 'hosts', component: HostsView, meta: { section: 'hosts', title: 'Hosts file' } },
     { path: '/config', name: 'config', component: ConfigView, meta: { section: 'config', title: 'Configuration' } },
     {

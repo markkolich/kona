@@ -296,6 +296,56 @@ public final class View {
     }
 
     /**
+     * One answer in the cache, for the cache page.
+     *
+     * @param id what it's cached under, unique on the page: the name, type and flags
+     * @param name the name it answers
+     * @param type its record type, "AAAA"
+     * @param flags what the client's query had that the copy is cached under: "EDNS", "DNSSEC", "CD"
+     * @param kind what it is: "answer", "blocked-upstream", "rebind" or "negative"
+     * @param kindLabel the same in words: "not found" or "no records" for a negative answer
+     * @param rcode its response code, "NOERROR"
+     * @param answers its records, briefly
+     * @param added when it was cached, "Dec 8 11:02:05"
+     * @param age how long ago that was, "12m 03s ago"
+     * @param expires when it expires, "in 47m 12s", or expired, "3m 05s ago"
+     * @param expired whether it has expired, and is kept only to be served if upstream fails
+     * @param refreshing whether a refresh ahead of its expiry has been sent
+     */
+    public record CacheEntry(
+            String id,
+            String name,
+            String type,
+            List<String> flags,
+            String kind,
+            String kindLabel,
+            String rcode,
+            List<String> answers,
+            String added,
+            String age,
+            String expires,
+            boolean expired,
+            boolean refreshing) {
+
+    }
+
+    /**
+     * The cache page: what the cache holds, newest first.
+     *
+     * @param tiles the headline numbers, over everything held
+     * @param entries the newest answers that match what was asked for, at most the limit asked for
+     * @param matched how many answers match, of which {@code entries} are the newest
+     * @param held how many answers it holds
+     */
+    public record Cache(
+            List<Tile> tiles,
+            List<CacheEntry> entries,
+            int matched,
+            int held) {
+
+    }
+
+    /**
      * One upstream server's counts.
      *
      * @param server what it's called, e.g. "192.0.2.53 over TLS (abc123.dns.nextdns.io)"

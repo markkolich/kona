@@ -131,6 +131,10 @@ public final class ConfigSummary {
                         setting("cache.max-ttl", "Kept at most", raw("cache.max-ttl"), "max-cache-ttl"),
                         setting("cache.negative", "Not-found answers cached", onOff(dns.isCacheNegative()),
                                 "no-negcache, when off"),
+                        setting("cache.no-records-min-ttl", "No-records answers kept at least",
+                                raw("cache.no-records-min-ttl"), null),
+                        setting("cache.not-found-min-ttl", "Not-found answers kept at least",
+                                raw("cache.not-found-min-ttl"), null),
                         setting("cache.stale", "Expired answers served if upstream fails, for", raw("cache.stale"),
                                 "use-stale-cache (2.90) is nearest, but serves stale first; Kona only once "
                                         + "upstream fails"),

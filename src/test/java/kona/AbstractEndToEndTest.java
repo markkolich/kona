@@ -31,6 +31,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Maps;
 import com.google.common.net.HostAndPort;
+import com.google.common.net.HttpHeaders;
 import com.typesafe.config.ConfigFactory;
 import io.netty.handler.codec.dns.DnsResponse;
 import org.eclipse.jetty.server.Server;
@@ -269,6 +270,16 @@ public abstract class AbstractEndToEndTest {
             final String path) throws Exception {
         return HTTP.send(HttpRequest.newBuilder(URI.create(apiBaseUri_ + path)).build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    protected HttpResponse<String> post(
+            final String path,
+            final String contentType,
+            final String body) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(URI.create(apiBaseUri_ + path))
+                .header(HttpHeaders.CONTENT_TYPE, contentType)
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build(), HttpResponse.BodyHandlers.ofString());
     }
 
     protected JsonNode getJson(

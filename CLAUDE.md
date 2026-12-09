@@ -91,7 +91,8 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     `Entry`. Bad lines and names are skipped and counted.
   - `engine/dns/cache/ResponseCache`: LRU of whole upstream answers keyed by name, type, class, EDNS, DO and CD;
     TTLs clamped to `min-ttl`/`max-ttl` when stored and counted down when served. Negative answers only with
-    `kona.cache.negative` and an SOA. Expired answers are kept `kona.cache.stale` longer (RFC 8767, and
+    `kona.cache.negative` and an SOA, for its negative TTL; "no records" ones (NOERROR, none of the type: HTTPS,
+    say) at least `kona.cache.no-records-min-ttl`, NXDOMAIN ones at least `kona.cache.not-found-min-ttl`. Expired answers are kept `kona.cache.stale` longer (RFC 8767, and
     saved across restarts with a negative `remainingMillis`): `Resolver.upstreamFailed` serves one when
     upstream times out or answers SERVFAIL/REFUSED, every TTL 30 s (`Outcome.STALE`, dropped again if it
     was a block), and for `FAILURE_RECHECK_MILLIS` after, at once (`staleAfterFailure`). With
@@ -108,15 +109,20 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
 - `components/views/` is the pages' one model: `Views` builds each page's record in `View`, formatted by
   `Formats`, with the 24-hour charts as SVG points from `Charts`, and `controllers/api/v1/Dashboard` serves
   them: `/overview`, `/rate`, `/queries` (`?after=<seq>&limit=`), `/clients`, `/clients/{address}`
-  (percent-encoded; 404 for a client not heard from), `/hosts`, `/lookup?name=&type=` (what Kona would
-  answer, asking no one), `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config`
+  (percent-encoded; 404 for a client not heard from), `/cache` (`?filter=&show=&limit=`: what the cache
+  holds, newest first, filtered and classified as `Resolver.droppedAs` would serve it; copied on the loop by
+  `ResponseCache.list`, which marks nothing used, then read off it), `POST /cache/refresh` (JSON
+  `{"name", "type"}`, only as `application/json` so no other site can send it from a browser: forgets every
+  copy of the answer and asks upstream again now, `Resolver.refresh`; 404 if none was cached), `/hosts`, `/lookup?name=&type=` (what
+  Kona would answer, asking no one), `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config`
   (`components/config/ConfigSummary`, each setting with its source and the dnsmasq option it replaces).
 - **Front end**: `controllers/Index` renders `templates/index.ftl` for every GET
   outside `/api/` and `/static/`; the Vue 3 + vue-router app in `src/main/webapp/vue` (Vite 8) mounts on `#app`.
   `ViteManifest` reads `static/app/manifest.json` or points at the Vite dev server. Pages: `/` (overview:
   tiles, `LiveRate.vue`, the 24-hour `DayChart.vue`, latest queries, top lists), `/queries` (live tail:
   polls `/queries?after=` every second, keeps 500 rows, pause, filter), `/clients` and `/clients/:address`
-  (each client's `DayChart`, queries and top lists), `/hosts` (file stats and the lookup), `/config`,
+  (each client's `DayChart`, queries and top lists), `/cache` (every answer held, live every 3 s: kind, when
+  added, when it expires; pause, filter; ↻ on a row refreshes it from upstream), `/hosts` (file stats and the lookup), `/config`,
   `/diagnostics`.
   `LiveRate.vue` draws three series every animation frame for a clock, 2 s behind, snapped to device
   pixels. The frontend-maven-plugin installs Node into `src/main/webapp/node`; `npm ci` needs

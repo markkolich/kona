@@ -70,6 +70,21 @@ public final class StatusResponse {
     }
 
     /**
+     * Cached answers forgotten and asked of upstream again.
+     *
+     * @param name the name, lower case
+     * @param type their record type
+     * @param copies how many cached copies were forgotten: one for each way it was asked (with
+     *     EDNS or without, DNSSEC records wanted or not)
+     */
+    public record Refreshed(
+            String name,
+            String type,
+            int copies) {
+
+    }
+
+    /**
      * A request the API can't answer.
      */
     public record Error(

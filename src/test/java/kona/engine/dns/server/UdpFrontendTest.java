@@ -65,7 +65,7 @@ public final class UdpFrontendTest {
                 true, ImmutableList.of()), 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
                 ImmutableList.of(), (name, type, dnsClass, rd, z, edns, callback) -> {
                     throw new IllegalStateException("foobar");
-                }, new ResponseCache(100, 0L, 86_400L, false, 0L, false), new QueryLog(100), new RateMeter(0L),
+                }, new ResponseCache(100, 0L, 86_400L, false, 0L, 0L, 0L, false), new QueryLog(100), new RateMeter(0L),
                 new ClientHistory(), EtcHosts.parse("test", "192.168.77.20 foobar.home.foobar foobar\n"));
         channel_ = new EmbeddedChannel();
         new UdpFrontend(resolver_).addTo(channel_.pipeline());

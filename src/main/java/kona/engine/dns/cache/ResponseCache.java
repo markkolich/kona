@@ -45,7 +45,11 @@ import java.util.OptionalLong;
  * <p>Only clean answers are cached: NOERROR with records, and, if {@code negative}, NXDOMAIN or
  * no records for the type, for their SOA's negative TTL (RFC 2308); never SERVFAIL, a truncated
  * answer, or one over {@link #MAX_CACHED_LENGTH}. TTLs are raised to {@code minTtlSeconds}
- * (dnsmasq's min-cache-ttl) and capped at {@code maxTtlSeconds}.
+ * (dnsmasq's min-cache-ttl) and capped at {@code maxTtlSeconds}. A negative answer's are raised
+ * apart, as their SOAs often allow a minute or less: a "no records" answer's to
+ * {@code noRecordsMinTtlSeconds} (names with no record of a type, HTTPS say, are asked about all
+ * the time), a "not found" one's to {@code notFoundMinTtlSeconds} (a name that doesn't exist at
+ * all, which is riskier to keep: one just created stays missing until then).
  *
  * <p>With {@code staleMillis}, an answer is kept that long past its expiry, to be served while
  * upstream fails (RFC 8767's serve-stale): only after a question for it fails, every TTL
@@ -90,6 +94,8 @@ public final class ResponseCache {
     private final long minTtlSeconds_;
     private final long maxTtlSeconds_;
     private final boolean negative_;
+    private final long noRecordsMinTtlSeconds_;
+    private final long notFoundMinTtlSeconds_;
     private final long staleMillis_;
     private final boolean prefetch_;
     private final Map<Key, Entry> entries_;
@@ -134,6 +140,24 @@ public final class ResponseCache {
             byte[] message,
             long ageMillis,
             long remainingMillis) {
+
+    }
+
+    /**
+     * A cached answer as the cache page lists it.
+     *
+     * @param key what it answers
+     * @param message the answer as cached, its TTLs as they were stored
+     * @param storedMillis when it was stored
+     * @param expiresMillis when it expires, or expired if it's kept to be served stale
+     * @param prefetched whether a refresh ahead of its expiry has been sent
+     */
+    public record Listed(
+            Key key,
+            Message message,
+            long storedMillis,
+            long expiresMillis,
+            boolean prefetched) {
 
     }
 
@@ -192,6 +216,9 @@ public final class ResponseCache {
      * @param minTtlSeconds answers are kept at least this long
      * @param maxTtlSeconds and at most this long
      * @param negative whether "not found" answers are kept
+     * @param noRecordsMinTtlSeconds "no records" answers (NOERROR, none of the type) are kept at
+     *     least this long, whatever their SOA says, at most {@code maxTtlSeconds}; 0 for as it says
+     * @param notFoundMinTtlSeconds and "not found" answers (NXDOMAIN) this long
      * @param staleMillis how long past its expiry an answer is kept to be served stale; 0 for never
      * @param prefetch whether answers in use are refreshed ahead of their expiry
      */
@@ -200,12 +227,16 @@ public final class ResponseCache {
             final long minTtlSeconds,
             final long maxTtlSeconds,
             final boolean negative,
+            final long noRecordsMinTtlSeconds,
+            final long notFoundMinTtlSeconds,
             final long staleMillis,
             final boolean prefetch) {
         capacity_ = capacity;
         minTtlSeconds_ = minTtlSeconds;
         maxTtlSeconds_ = maxTtlSeconds;
         negative_ = negative;
+        noRecordsMinTtlSeconds_ = Math.max(0L, noRecordsMinTtlSeconds);
+        notFoundMinTtlSeconds_ = Math.max(0L, notFoundMinTtlSeconds);
         staleMillis_ = Math.max(0L, staleMillis);
         prefetch_ = prefetch;
         entries_ = new LinkedHashMap<>(16, LOAD_FACTOR, true) {
@@ -353,8 +384,10 @@ public final class ResponseCache {
             if (negativeTtl.isEmpty()) {
                 return false;
             }
-            final long ttl = Math.min(negativeTtl.getAsLong(), maxTtlSeconds_);
-            stored = response.withTtls(t -> Math.min(t, ttl));
+            // NOERROR here is no records of the type; NXDOMAIN, no such name.
+            final long floor = response.rcode() == Rcodes.NOERROR ? noRecordsMinTtlSeconds_ : notFoundMinTtlSeconds_;
+            final long ttl = Math.min(Math.max(negativeTtl.getAsLong(), floor), maxTtlSeconds_);
+            stored = response.withTtls(t -> Math.min(Math.max(t, floor), ttl));
             lifetime = OptionalLong.of(ttl);
         } else {
             return false;
@@ -385,6 +418,23 @@ public final class ResponseCache {
     }
 
     /**
+     * Every answer not yet expired, or kept to be served stale, least recently used first: what the
+     * cache page lists. Like {@link #save}, it marks nothing used and counts no hit or miss.
+     */
+    public List<Listed> list(
+            final long now) {
+        final ImmutableList.Builder<Listed> listed = ImmutableList.builderWithExpectedSize(entries_.size());
+        for (final Map.Entry<Key, Entry> e : entries_.entrySet()) {
+            final Entry entry = e.getValue();
+            if (now < entry.expiresMillis() + staleMillis_) {
+                listed.add(new Listed(e.getKey(), entry.message(), entry.storedMillis(), entry.expiresMillis(),
+                        entry.prefetched()));
+            }
+        }
+        return listed.build();
+    }
+
+    /**
      * Puts back what {@link #save} gave, Kona having been down {@code downMillis} since: each answer
      * that much older, and gone if it has since expired and is no longer kept to be served stale.
      *
@@ -409,6 +459,22 @@ public final class ResponseCache {
             }
         }
         return restored;
+    }
+
+    /**
+     * Forgets every answer to {@code name}'s {@code type} records, whatever else it was cached under
+     * (EDNS, DO, CD), expired or not.
+     *
+     * @return what they were cached under
+     */
+    public List<Key> remove(
+            final String name,
+            final int type) {
+        final List<Key> removed = entries_.keySet().stream()
+                .filter(key -> key.name().equals(name) && key.type() == type)
+                .collect(ImmutableList.toImmutableList());
+        removed.forEach(entries_::remove);
+        return removed;
     }
 
     public void clear() {

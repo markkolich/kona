@@ -102,6 +102,17 @@ public interface DnsConfig {
     boolean isCacheNegative();
 
     /**
+     * How long a "no records" answer is kept at least, whatever its SOA says; zero for as it says.
+     */
+    Duration getCacheNoRecordsMinTtl();
+
+    /**
+     * How long a "not found" (NXDOMAIN) answer is kept at least, whatever its SOA says; zero for as
+     * it says.
+     */
+    Duration getCacheNotFoundMinTtl();
+
+    /**
      * How long past its TTL an answer is kept to be served stale; zero for never.
      */
     Duration getCacheStale();

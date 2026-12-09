@@ -77,6 +77,8 @@ public final class KonaDnsConfig implements DnsConfig {
     private final Duration cacheMinTtl_;
     private final Duration cacheMaxTtl_;
     private final boolean cacheNegative_;
+    private final Duration cacheNoRecordsMinTtl_;
+    private final Duration cacheNotFoundMinTtl_;
     private final Duration cacheStale_;
     private final boolean cachePrefetch_;
     private final Rules rules_;
@@ -114,6 +116,8 @@ public final class KonaDnsConfig implements DnsConfig {
                     + "'kona.cache.max-ttl'");
         }
         cacheNegative_ = config.getBoolean("cache.negative");
+        cacheNoRecordsMinTtl_ = negativeMinTtl(config, "cache.no-records-min-ttl", cacheMaxTtl_);
+        cacheNotFoundMinTtl_ = negativeMinTtl(config, "cache.not-found-min-ttl", cacheMaxTtl_);
         cacheStale_ = config.getDuration("cache.stale");
         if (cacheStale_.isNegative()) {
             throw new KonaException("'kona.cache.stale' must be 0 or more");
@@ -265,6 +269,20 @@ public final class KonaDnsConfig implements DnsConfig {
         return value;
     }
 
+    /**
+     * A negative answer's least lifetime: 0 or more, at most {@code maxTtl}.
+     */
+    private static Duration negativeMinTtl(
+            final Config config,
+            final String key,
+            final Duration maxTtl) {
+        final Duration value = config.getDuration(key);
+        if (value.isNegative() || value.compareTo(maxTtl) > 0) {
+            throw new KonaException("'kona." + key + "' must be 0 or more, and at most 'kona.cache.max-ttl'");
+        }
+        return value;
+    }
+
     private static int atLeastOne(
             final String key,
             final int value) {
@@ -357,6 +375,16 @@ public final class KonaDnsConfig implements DnsConfig {
     @Override
     public boolean isCacheNegative() {
         return cacheNegative_;
+    }
+
+    @Override
+    public Duration getCacheNoRecordsMinTtl() {
+        return cacheNoRecordsMinTtl_;
+    }
+
+    @Override
+    public Duration getCacheNotFoundMinTtl() {
+        return cacheNotFoundMinTtl_;
     }
 
     @Override

@@ -496,7 +496,7 @@ public final class Resolver {
         for (final boolean edns : new boolean[] {true, false}) {
             final Message cached = cache_.peek(new ResponseCache.Key(name, type, CLASS_IN, edns, false, false), now);
             if (cached != null) {
-                final Dropped dropped = dropped(name, cached);
+                final Dropped dropped = dropped(rules_, name, cached);
                 if (dropped != null) {
                     return new Preview(dropped.outcome(), dropped.why() + " (cached)", ImmutableList.of());
                 }
@@ -556,6 +556,37 @@ public final class Resolver {
             final String name,
             final ResponseCache.Key key) {
         prefetched_++;
+        askAhead(name, key);
+    }
+
+    /**
+     * Forgets the cached answers to {@code name}'s {@code type} records, whatever else they were
+     * cached under (EDNS, DO, CD), and asks upstream for each again now, with no client waiting, as
+     * a prefetch does: clients asking meanwhile wait on that question, and its answer is cached as
+     * any other. What the cache page's refresh does, after a name is allowed upstream, say. One
+     * already being asked isn't asked twice; with {@code max-pending} questions waiting on upstream,
+     * the rest are only forgotten, and the next client to ask asks.
+     *
+     * @return how many cached answers were forgotten; 0 if there were none
+     */
+    public int refresh(
+            final String name,
+            final int type) {
+        final List<ResponseCache.Key> keys = cache_.remove(name, type);
+        for (final ResponseCache.Key key : keys) {
+            if (!pending_.containsKey(key) && pending_.size() < maxPending_) {
+                askAhead(name, key);
+            }
+        }
+        return keys.size();
+    }
+
+    /**
+     * Asks upstream {@code key}'s question with no client waiting.
+     */
+    private void askAhead(
+            final String name,
+            final ResponseCache.Key key) {
         final List<Waiter> waiters = Lists.newArrayList();
         pending_.put(key, waiters);
         upstream_.forward(name, key.type(), key.dnsClass(), true, key.checkingDisabled() ? Z_CD : 0,
@@ -591,7 +622,7 @@ public final class Resolver {
             final Message cached,
             final Request request,
             final Reply reply) {
-        final Dropped dropped = dropped(name, cached);
+        final Dropped dropped = dropped(rules_, name, cached);
         if (dropped != null) {
             blockedFromCache_++;
             reply.answer(Answer.of(Rcodes.NOERROR));
@@ -613,7 +644,7 @@ public final class Resolver {
             final Request request,
             final Reply reply,
             final String why) {
-        final Dropped dropped = dropped(name, stale);
+        final Dropped dropped = dropped(rules_, name, stale);
         if (dropped != null) {
             blockedFromCache_++;
             reply.answer(Answer.of(Rcodes.NOERROR));
@@ -636,7 +667,7 @@ public final class Resolver {
         // Cached as it came, even when it's dropped below: a cache hit drops it again (dropped(...)),
         // so a name upstream blocks is asked of upstream once per TTL, not every time.
         cache_.put(key, response, clock_.getAsLong());
-        final Dropped dropped = dropped(name, response);
+        final Dropped dropped = dropped(rules_, name, response);
         if (dropped != null) {
             for (final Waiter waiter : waiters) {
                 waiter.reply().answer(Answer.of(Rcodes.NOERROR));
@@ -653,15 +684,28 @@ public final class Resolver {
     }
 
     /**
+     * How an upstream answer for {@code name} is dropped when it's served, from upstream or the
+     * cache: {@link Outcome#BLOCKED_UPSTREAM} or {@link Outcome#REBIND}, or empty if it's passed
+     * on. What the cache page shows of each answer it holds.
+     */
+    public static Optional<Outcome> droppedAs(
+            final Rules rules,
+            final String name,
+            final Message response) {
+        return Optional.ofNullable(dropped(rules, name, response)).map(Dropped::outcome);
+    }
+
+    /**
      * Why an upstream answer is dropped, if it is: as dnsmasq's stop-dns-rebind, an answer pointing
      * {@code name} at a private address loses its records, leaving NOERROR and none. All of them
      * 0.0.0.0 or :: is how NextDNS and the like block a name: blocked upstream.
      */
-    private Dropped dropped(
+    private static Dropped dropped(
+            final Rules rules,
             final String name,
             final Message response) {
         final List<InetAddress> rebinding = response.addresses().stream()
-                .filter(address -> rules_.isRebind(name, address))
+                .filter(address -> rules.isRebind(name, address))
                 .collect(ImmutableList.toImmutableList());
         if (rebinding.isEmpty()) {
             return null;

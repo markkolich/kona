@@ -14,8 +14,8 @@ export class ApiError extends Error {
   }
 }
 
-async function get(path) {
-  const response = await fetch(base + path, { cache: 'no-store' });
+async function request(path, init) {
+  const response = await fetch(base + path, { cache: 'no-store', ...init });
   const text = await response.text();
   let json = null;
   try {
@@ -29,6 +29,16 @@ async function get(path) {
   return json;
 }
 
+async function get(path) {
+  return request(path, {});
+}
+
+// Actions send JSON, which no form on another site can, and which a script elsewhere can't send
+// without the browser first asking Kona (which doesn't agree).
+async function post(path, body) {
+  return request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+
 const query = (params) => new URLSearchParams(params).toString();
 
 export const api = {
@@ -37,6 +47,8 @@ export const api = {
   queries: (after, limit) => get(`/queries?${query({ after, limit })}`),
   clients: () => get('/clients'),
   client: (address) => get(`/clients/${encodeURIComponent(address)}`),
+  cache: (filter, show, limit) => get(`/cache?${query({ filter, show, limit })}`),
+  refresh: (name, type) => post('/cache/refresh', { name, type }),
   hosts: () => get('/hosts'),
   lookup: (name, type) => get(`/lookup?${query({ name, type })}`),
   config: () => get('/config'),

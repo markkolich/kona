@@ -15,6 +15,7 @@ const sections = [
   { section: 'overview', label: 'Overview', to: { name: 'overview' } },
   { section: 'queries', label: 'Queries', to: { name: 'queries' } },
   { section: 'clients', label: 'Clients', to: { name: 'clients' } },
+  { section: 'cache', label: 'Cache', to: { name: 'cache' } },
   { section: 'hosts', label: 'Hosts file', to: { name: 'hosts' } },
   { section: 'config', label: 'Configuration', to: { name: 'config' } },
   { section: 'diagnostics', label: 'Diagnostics', to: { name: 'diagnostics' } },

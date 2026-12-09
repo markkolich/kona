@@ -77,8 +77,9 @@ export function usePoll(load, intervalMillis = 0, { report = true } = {}) {
 }
 
 // How often the pages that change refresh themselves, the overview (its latest queries), the live
-// query tail, and the overview's live chart.
+// query tail, the overview's live chart, and the cache.
 export const PAGE_REFRESH_MILLIS = 10_000;
 export const OVERVIEW_REFRESH_MILLIS = 3_000;
 export const LIVE_QUERIES_MILLIS = 1_000;
 export const LIVE_RATE_MILLIS = 1_000;
+export const CACHE_REFRESH_MILLIS = 3_000;
