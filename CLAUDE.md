@@ -103,7 +103,9 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     that sent one, so one copy serves both. Upstream's OPT options (padding over TLS, cookies, extended
     errors) never reach clients. TTLs clamped to `min-ttl`/`max-ttl` when stored and counted down when served. Negative answers only with
     `kona.cache.negative` and an SOA, for its negative TTL; "no records" ones (NOERROR, none of the type: HTTPS,
-    say) at least `kona.cache.no-records-min-ttl`, NXDOMAIN ones at least `kona.cache.not-found-min-ttl`. Expired answers are kept `kona.cache.stale` longer (RFC 8767, and
+    say) at least `kona.cache.no-records-min-ttl`, NXDOMAIN ones at least `kona.cache.not-found-min-ttl`; a "no records" one
+    with no SOA (NextDNS's answer for a blocked name's HTTPS or AAAA) only with
+    `kona.cache.no-records-without-soa-ttl`, standing in for the SOA's TTL (dnsmasq's `neg-ttl`). Expired answers are kept `kona.cache.stale` longer (RFC 8767, and
     saved across restarts with a negative `remainingMillis`): `Resolver.upstreamFailed` serves one when
     upstream times out or answers SERVFAIL/REFUSED, every TTL 30 s (`Outcome.STALE`, dropped again if it
     was a block), and for `FAILURE_RECHECK_MILLIS` after, at once (`staleAfterFailure`). With

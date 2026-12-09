@@ -51,7 +51,10 @@ import java.util.OptionalLong;
  * apart, as their SOAs often allow a minute or less: a "no records" answer's to
  * {@code noRecordsMinTtlSeconds} (names with no record of a type, HTTPS say, are asked about all
  * the time), a "not found" one's to {@code notFoundMinTtlSeconds} (a name that doesn't exist at
- * all, which is riskier to keep: one just created stays missing until then).
+ * all, which is riskier to keep: one just created stays missing until then). A "no records" answer
+ * with no SOA, which says nothing of how long to keep it, is kept only with
+ * {@code noRecordsWithoutSoaTtlSeconds}, as if its SOA said that (dnsmasq's neg-ttl): how NextDNS
+ * answers a name it blocks when asked for its HTTPS or AAAA record, again and again.
  *
  * <p>With {@code staleMillis}, an answer is kept that long past its expiry, to be served while
  * upstream fails (RFC 8767's serve-stale): only after a question for it fails, every TTL
@@ -99,6 +102,7 @@ public final class ResponseCache {
     private final boolean negative_;
     private final long noRecordsMinTtlSeconds_;
     private final long notFoundMinTtlSeconds_;
+    private final long noRecordsWithoutSoaTtlSeconds_;
     private final long staleMillis_;
     private final boolean serveExpired_;
     private final boolean prefetch_;
@@ -222,6 +226,8 @@ public final class ResponseCache {
      * @param noRecordsMinTtlSeconds "no records" answers (NOERROR, none of the type) are kept at
      *     least this long, whatever their SOA says, at most {@code maxTtlSeconds}; 0 for as it says
      * @param notFoundMinTtlSeconds and "not found" answers (NXDOMAIN) this long
+     * @param noRecordsWithoutSoaTtlSeconds how long a "no records" answer with no SOA is kept, as if
+     *     its SOA said so; 0 for not at all
      * @param staleMillis how long past its expiry an answer is kept to be served stale; 0 for never
      * @param serveExpired whether an expired answer still kept is served whenever it's asked for,
      *     while it's refreshed, rather than only when upstream fails
@@ -234,6 +240,7 @@ public final class ResponseCache {
             final boolean negative,
             final long noRecordsMinTtlSeconds,
             final long notFoundMinTtlSeconds,
+            final long noRecordsWithoutSoaTtlSeconds,
             final long staleMillis,
             final boolean serveExpired,
             final boolean prefetch) {
@@ -243,6 +250,7 @@ public final class ResponseCache {
         negative_ = negative;
         noRecordsMinTtlSeconds_ = Math.max(0L, noRecordsMinTtlSeconds);
         notFoundMinTtlSeconds_ = Math.max(0L, notFoundMinTtlSeconds);
+        noRecordsWithoutSoaTtlSeconds_ = Math.max(0L, noRecordsWithoutSoaTtlSeconds);
         staleMillis_ = Math.max(0L, staleMillis);
         serveExpired_ = serveExpired;
         prefetch_ = prefetch;
@@ -381,6 +389,19 @@ public final class ResponseCache {
     }
 
     /**
+     * How long a negative answer may be kept: its SOA's negative TTL; or, for a "no records" answer
+     * with no SOA, {@code noRecordsWithoutSoaTtlSeconds}, if set; or empty, not to keep it.
+     */
+    private OptionalLong negativeTtl(
+            final Message response) {
+        final OptionalLong fromSoa = response.negativeTtl();
+        if (fromSoa.isPresent() || response.rcode() != Rcodes.NOERROR || noRecordsWithoutSoaTtlSeconds_ == 0L) {
+            return fromSoa;
+        }
+        return OptionalLong.of(noRecordsWithoutSoaTtlSeconds_);
+    }
+
+    /**
      * Caches {@code response} under {@code key} if it may be cached, without its OPT record. One
      * that can't be taken out cleanly ({@link Message#withoutOpt}) isn't cached.
      *
@@ -400,7 +421,7 @@ public final class ResponseCache {
             stored = response.withTtls(this::clamp);
             lifetime = stored.minTtl();
         } else if (negative_ && (response.rcode() == Rcodes.NXDOMAIN || response.rcode() == Rcodes.NOERROR)) {
-            final OptionalLong negativeTtl = response.negativeTtl();
+            final OptionalLong negativeTtl = negativeTtl(response);
             if (negativeTtl.isEmpty()) {
                 return false;
             }

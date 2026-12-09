@@ -79,6 +79,7 @@ public final class KonaDnsConfig implements DnsConfig {
     private final boolean cacheNegative_;
     private final Duration cacheNoRecordsMinTtl_;
     private final Duration cacheNotFoundMinTtl_;
+    private final Duration cacheNoRecordsWithoutSoaTtl_;
     private final Duration cacheStale_;
     private final boolean cacheServeExpired_;
     private final boolean cachePrefetch_;
@@ -119,6 +120,7 @@ public final class KonaDnsConfig implements DnsConfig {
         cacheNegative_ = config.getBoolean("cache.negative");
         cacheNoRecordsMinTtl_ = negativeMinTtl(config, "cache.no-records-min-ttl", cacheMaxTtl_);
         cacheNotFoundMinTtl_ = negativeMinTtl(config, "cache.not-found-min-ttl", cacheMaxTtl_);
+        cacheNoRecordsWithoutSoaTtl_ = negativeMinTtl(config, "cache.no-records-without-soa-ttl", cacheMaxTtl_);
         cacheStale_ = config.getDuration("cache.stale");
         if (cacheStale_.isNegative()) {
             throw new KonaException("'kona.cache.stale' must be 0 or more");
@@ -387,6 +389,11 @@ public final class KonaDnsConfig implements DnsConfig {
     @Override
     public Duration getCacheNotFoundMinTtl() {
         return cacheNotFoundMinTtl_;
+    }
+
+    @Override
+    public Duration getCacheNoRecordsWithoutSoaTtl() {
+        return cacheNoRecordsWithoutSoaTtl_;
     }
 
     @Override

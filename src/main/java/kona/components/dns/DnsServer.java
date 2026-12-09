@@ -154,7 +154,8 @@ public final class DnsServer implements CuracaoComponent {
             cache_ = new ResponseCache(config.getCacheSize(), config.getCacheMinTtl().toSeconds(),
                     config.getCacheMaxTtl().toSeconds(), config.isCacheNegative(),
                     config.getCacheNoRecordsMinTtl().toSeconds(), config.getCacheNotFoundMinTtl().toSeconds(),
-                    config.getCacheStale().toMillis(), config.isCacheServeExpired(), config.isCachePrefetch());
+                    config.getCacheNoRecordsWithoutSoaTtl().toSeconds(), config.getCacheStale().toMillis(),
+                    config.isCacheServeExpired(), config.isCachePrefetch());
             log_ = new QueryLog(config.getQueryLogSize());
             rate_ = new RateMeter(NettyLoop.now());
             clients_ = new ClientHistory();

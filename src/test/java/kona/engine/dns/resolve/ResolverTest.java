@@ -118,7 +118,7 @@ public final class ResolverTest {
         final Resolver resolver = new Resolver(RULES, 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
                 ImmutableList.of(Cidr.parse("192.168.77.10/32")),
                 (name, type, dnsClass, rd, z, edns, callback) -> asked_.add(new Asked(name, type, edns, callback)),
-                new ResponseCache(100, 0L, 86_400L, false, 0L, 0L, 86_400_000L, serveExpired, true), log_, rate_,
+                new ResponseCache(100, 0L, 86_400L, false, 0L, 0L, 0L, 86_400_000L, serveExpired, true), log_, rate_,
                 clients_, EtcHosts.parse("test", "192.168.77.10 foobar.home.foobar foobar\n0.0.0.0 ads.example.com\n"));
         resolver.setClock(() -> now_);
         return resolver;

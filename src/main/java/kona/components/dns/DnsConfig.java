@@ -113,6 +113,11 @@ public interface DnsConfig {
     Duration getCacheNotFoundMinTtl();
 
     /**
+     * How long a "no records" answer with no SOA is kept, as if its SOA said so; zero for not at all.
+     */
+    Duration getCacheNoRecordsWithoutSoaTtl();
+
+    /**
      * How long past its TTL an answer is kept to be served stale; zero for never.
      */
     Duration getCacheStale();

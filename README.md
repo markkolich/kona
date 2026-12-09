@@ -69,6 +69,7 @@ It replaces dnsmasq's DNS, option for option:
 | `/etc/hosts`, `local-ttl=7200` | `kona.hosts.file`, `kona.hosts.ttl = 2h`; re-read within seconds of a change, no SIGHUP |
 | `server=...`, `no-resolv`, `all-servers` | `kona.upstream.servers`: every server asked at once, the first good answer used |
 | `cache-size`, `min-cache-ttl`, `no-negcache` | `kona.cache.size`, `min-ttl`, `negative = false` (to cache "not found" answers: `negative = true`) |
+| `neg-ttl` | `kona.cache.no-records-without-soa-ttl` (for "no records" answers only; "not found" ones without an SOA aren't kept) |
 | `use-stale-cache` (2.90) | `kona.cache.serve-expired = true`, `kona.cache.stale = 1d`: served at once and refreshed behind it; with `serve-expired = false`, served only once upstream fails |
 | `domain-needed`, `bogus-priv` | `kona.rules.domain-needed`, `bogus-priv` (on by default) |
 | `local=/foobar.local/` | `kona.rules.local-domains = ["foobar.local"]` |
