@@ -41,8 +41,8 @@ import java.util.stream.Collectors;
 
 /**
  * Every setting, for the configuration page and {@code api/v1/config}: each with
- * where its value came from (Kona's defaults, the config file, or system properties), and, for
- * those that replace one, the dnsmasq option it stands in for.
+ * where its value came from (Kona's defaults, the config file, or system properties). The dnsmasq
+ * option each replaces, if any, is in its comment in {@code application.conf}.
  *
  * <p>The configuration is read once at startup, so this is built once too.
  */
@@ -70,14 +70,12 @@ public final class ConfigSummary {
      * @param value its value, formatted for reading
      * @param source where the value came from: "default", the config file's name (e.g.
      *     "kona.conf"), or "system properties"
-     * @param dnsmasq the dnsmasq option it replaces, e.g. "domain-needed", or null
      */
     public record Setting(
             String key,
             String label,
             String value,
-            String source,
-            String dnsmasq) {
+            String source) {
 
     }
 
@@ -97,74 +95,68 @@ public final class ConfigSummary {
         config_ = konaConfig.getKonaConfig();
         sections_ = ImmutableList.of(
                 new Section("Listening", ImmutableList.of(
-                        setting("dns.bind", "UDP and TCP on", address(dns.getBind()), "interface"),
+                        setting("dns.bind", "UDP and TCP on", address(dns.getBind())),
                         setting("dns.allow", "Answers queries from", String.join(", ",
-                                dns.getAllow().stream().map(Object::toString).toList()), "local-service"),
+                                dns.getAllow().stream().map(Object::toString).toList())),
                         setting("dns.client-subnet-from", "Clients named by EDNS Client Subnet from",
                                 dns.getClientSubnetFrom().isEmpty() ? "nobody" : String.join(", ",
-                                        dns.getClientSubnetFrom().stream().map(Object::toString).toList()),
-                                null),
+                                        dns.getClientSubnetFrom().stream().map(Object::toString).toList())),
                         setting("dns.transport", "Socket transport",
-                                dns.isNativeTransport() ? "auto (epoll where available)" : "nio", null),
+                                dns.isNativeTransport() ? "auto (epoll where available)" : "nio"),
                         setting("dns.tcp.idle-timeout", "Idle TCP connections closed after",
-                                raw("dns.tcp.idle-timeout"), null),
+                                raw("dns.tcp.idle-timeout")),
                         setting("dns.tcp.max-connections", "TCP connections, at most",
-                                String.valueOf(dns.getTcpMaxConnections()), null))),
+                                String.valueOf(dns.getTcpMaxConnections())))),
                 new Section("Hosts file", ImmutableList.of(
-                        setting("hosts.file", "Read from", dns.getHostsFile().toString(), null),
-                        setting("hosts.ttl", "Answers' TTL", raw("hosts.ttl"), "local-ttl"),
+                        setting("hosts.file", "Read from", dns.getHostsFile().toString()),
+                        setting("hosts.ttl", "Answers' TTL", raw("hosts.ttl")),
                         setting("hosts.reload-interval", "Checked for changes every",
-                                dns.getHostsReloadInterval().isZero() ? "never" : raw("hosts.reload-interval"),
-                                null))),
+                                dns.getHostsReloadInterval().isZero() ? "never" : raw("hosts.reload-interval")))),
                 new Section("Upstream", ImmutableList.of(
                         setting("upstream.servers", "Servers, all asked at once", dns.getUpstreams().stream()
-                                .map(ConfigSummary::address).collect(Collectors.joining(", ")), "server, all-servers"),
+                                .map(ConfigSummary::address).collect(Collectors.joining(", "))),
                         setting("upstream.tls-name", "Asked over TLS, certificates for",
-                                dns.getUpstreamTlsName().orElse("no: plain DNS"), null),
-                        setting("upstream.timeout", "Gives up after", raw("upstream.timeout"), null),
+                                dns.getUpstreamTlsName().orElse("no: plain DNS")),
+                        setting("upstream.timeout", "Gives up after", raw("upstream.timeout")),
                         setting("upstream.max-pending", "Questions waiting, at most",
-                                String.valueOf(dns.getUpstreamMaxPending()), "dns-forward-max"))),
+                                String.valueOf(dns.getUpstreamMaxPending())))),
                 new Section("Cache", ImmutableList.of(
-                        setting("cache.size", "Answers kept, at most", String.valueOf(dns.getCacheSize()),
-                                "cache-size"),
-                        setting("cache.min-ttl", "Kept at least", raw("cache.min-ttl"), "min-cache-ttl"),
-                        setting("cache.max-ttl", "Kept at most", raw("cache.max-ttl"), "max-cache-ttl"),
-                        setting("cache.negative", "Not-found answers cached", onOff(dns.isCacheNegative()),
-                                "no-negcache, when off"),
+                        setting("cache.size", "Answers kept, at most", String.valueOf(dns.getCacheSize())),
+                        setting("cache.min-ttl", "Kept at least", raw("cache.min-ttl")),
+                        setting("cache.max-ttl", "Kept at most", raw("cache.max-ttl")),
+                        setting("cache.negative", "Not-found answers cached", onOff(dns.isCacheNegative())),
                         setting("cache.no-records-min-ttl", "No-records answers kept at least",
-                                raw("cache.no-records-min-ttl"), null),
+                                raw("cache.no-records-min-ttl")),
                         setting("cache.not-found-min-ttl", "Not-found answers kept at least",
-                                raw("cache.not-found-min-ttl"), null),
+                                raw("cache.not-found-min-ttl")),
                         setting("cache.no-records-without-soa-ttl", "No-records answers without an SOA kept",
-                                raw("cache.no-records-without-soa-ttl"), "neg-ttl"),
-                        setting("cache.stale", "Expired answers kept to serve, for", raw("cache.stale"),
-                                "use-stale-cache=<max age> (2.90), with serve-expired on"),
-                        setting("cache.serve-expired", "Expired answers served at once, then refreshed",
-                                onOff(dns.isCacheServeExpired()), "use-stale-cache (2.90); when off, served "
-                                        + "only once upstream fails"),
+                                raw("cache.no-records-without-soa-ttl")),
+                        setting("cache.stale", "Expired answers kept to serve, for", raw("cache.stale")),
+                        setting("cache.serve-expired", "Expired answers served stale, then refreshed",
+                                onOff(dns.isCacheServeExpired())),
                         setting("cache.prefetch", "Answers in use refreshed before they expire",
-                                onOff(dns.isCachePrefetch()), null))),
+                                onOff(dns.isCachePrefetch())))),
                 new Section("Kept across restarts", ImmutableList.of(
                         setting("state.dir", "Saved in", dns.getStateDir() == null ? "nowhere: off"
-                                : dns.getStateDir().toString(), null),
-                        setting("state.save-interval", "Saved every", raw("state.save-interval"), null))),
+                                : dns.getStateDir().toString()),
+                        setting("state.save-interval", "Saved every", raw("state.save-interval")))),
                 new Section("Rules", ImmutableList.of(
                         setting("rules.domain-needed", "Plain names never sent upstream",
-                                onOff(dns.getRules().domainNeeded()), "domain-needed"),
+                                onOff(dns.getRules().domainNeeded())),
                         setting("rules.bogus-priv", "Reverse lookups of private addresses stay here",
-                                onOff(dns.getRules().bogusPriv()), "bogus-priv"),
+                                onOff(dns.getRules().bogusPriv())),
                         setting("rules.local-domains", "Local domains, only from the hosts file",
-                                list(dns.getRules().localDomains()), "local=/domain/"),
+                                list(dns.getRules().localDomains())),
                         setting("rules.reserved-domains", "Reserved domains, only from the hosts file",
-                                list(dns.getRules().reservedDomains()), "local=/domain/"),
+                                list(dns.getRules().reservedDomains())),
                         setting("rules.rebind-protection", "Private addresses from upstream dropped",
-                                onOff(dns.getRules().rebindProtection()), "stop-dns-rebind"),
+                                onOff(dns.getRules().rebindProtection())),
                         setting("rules.rebind-localhost-ok", "...except loopback",
-                                onOff(dns.getRules().rebindLocalhostOk()), "rebind-localhost-ok"),
+                                onOff(dns.getRules().rebindLocalhostOk())),
                         setting("rules.rebind-ok-domains", "...and for these domains",
-                                list(dns.getRules().rebindOkDomains()), "rebind-domain-ok"),
+                                list(dns.getRules().rebindOkDomains())),
                         setting("query-log.size", "Queries kept for the pages",
-                                String.valueOf(dns.getQueryLogSize()), null))));
+                                String.valueOf(dns.getQueryLogSize())))));
     }
 
     public List<Section> getSections() {
@@ -174,9 +166,8 @@ public final class ConfigSummary {
     private Setting setting(
             final String path,
             final String label,
-            final String value,
-            final String dnsmasq) {
-        return new Setting(PREFIX + path, label, value, source(config_.getValue(path).origin()), dnsmasq);
+            final String value) {
+        return new Setting(PREFIX + path, label, value, source(config_.getValue(path).origin()));
     }
 
     private String raw(

@@ -109,7 +109,7 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     saved across restarts with a negative `remainingMillis`): `Resolver.upstreamFailed` serves one when
     upstream times out or answers SERVFAIL/REFUSED, every TTL 30 s (`Outcome.STALE`, dropped again if it
     was a block), and for `FAILURE_RECHECK_MILLIS` after, at once (`staleAfterFailure`). With
-    `kona.cache.serve-expired`, any expired answer still kept is served at once (`ResponseCache.expired`,
+    `kona.cache.serve-expired`, any expired answer still kept is served stale (`ResponseCache.expired`,
     `Outcome.STALE`, TTL 30 s) and asked of upstream again behind it, once (`askAhead`, while under half of
     `max-pending` is in use; `Counters.expiredRefreshed`). With
     `kona.cache.prefetch`, a hit in the last tenth of an answer's life sends one refresh with no client
@@ -134,7 +134,8 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   `{"name", "type"}`, only as `application/json` so no other site can send it from a browser: forgets every
   copy of the answer and asks upstream again now, `Resolver.refresh`; 404 if none was cached), `/hosts`, `/lookup?name=&type=` (what
   Kona would answer, asking no one), `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config`
-  (`components/config/ConfigSummary`, each setting with its source and the dnsmasq option it replaces).
+  (`components/config/ConfigSummary`, each setting with its source; the dnsmasq option each replaces is
+  in its comment in `application.conf`, not on the page).
 - **Front end**: `controllers/Index` renders `templates/index.ftl` for every GET
   outside `/api/` and `/static/`; the Vue 3 + vue-router app in `src/main/webapp/vue` (Vite 8) mounts on `#app`.
   `ViteManifest` reads `static/app/manifest.json` or points at the Vite dev server. Pages: `/` (overview:

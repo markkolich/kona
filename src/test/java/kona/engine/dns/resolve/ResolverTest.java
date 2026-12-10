@@ -580,14 +580,14 @@ public final class ResolverTest {
 
         final Captured expired = resolve(request(2, "old.example.com", TestDns.A));
         assertEquals(Outcome.STALE, lastOutcome());
-        assertEquals("served at once, refreshing from upstream",
+        assertEquals("served stale, refreshing from upstream",
                 log_.all().get(log_.all().size() - 1).detail().replace("expired answer: ", ""));
         final Message served = Message.parse(expired.relayed_);
         assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.60")), served.addresses());
         assertEquals(ResponseCache.STALE_TTL_SECONDS, served.minTtl().getAsLong());
         assertEquals(2, asked_.size(), "asked again behind it");
 
-        // Asked again meanwhile: served at once too, without asking twice.
+        // Asked again meanwhile: served stale too, without asking twice.
         resolve(request(3, "old.example.com", TestDns.A));
         assertEquals(Outcome.STALE, lastOutcome());
         assertEquals(2, asked_.size());

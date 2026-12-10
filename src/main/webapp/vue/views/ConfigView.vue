@@ -9,7 +9,7 @@ const { data: view, error } = usePoll(api.config);
 
 <template>
   <h1>Configuration</h1>
-  <p class="sub">Settings marked with their file are set there; the rest are Kona's defaults. Each notes the dnsmasq option it replaces. Changes take a restart, except the hosts file's contents.</p>
+  <p class="sub">Settings set outside Kona's defaults show where. Changes need a restart, except edits to the hosts file.</p>
   <PageState :data="view" :error="error">
     <div class="grid">
       <div v-for="section in view.sections" :key="section.name">
@@ -17,7 +17,7 @@ const { data: view, error } = usePoll(api.config);
         <table>
           <tr v-for="setting in section.settings" :key="setting.key" :class="{ set: setting.source !== 'default' }">
             <td class="name">{{ setting.label }}<br><code class="key">{{ setting.key }}</code></td>
-            <td><code>{{ setting.value }}</code><template v-if="setting.source !== 'default'"> <span class="pill src">{{ setting.source }}</span></template><template v-if="setting.dnsmasq"><br><span class="muted small">dnsmasq: {{ setting.dnsmasq }}</span></template></td>
+            <td><code>{{ setting.value }}</code><template v-if="setting.source !== 'default'"> <span class="pill src">{{ setting.source }}</span></template></td>
           </tr>
         </table>
       </div>

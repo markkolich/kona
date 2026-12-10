@@ -171,7 +171,8 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
 
         final JsonNode config = getJson("/config");
         assertTrue(config.toString().contains("\"kona.rules.domain-needed\""));
-        assertTrue(config.toString().contains("\"dnsmasq\":\"domain-needed\""));
+        assertTrue(config.toString().contains("\"source\":\"default\""));
+        assertFalse(config.toString().contains("\"dnsmasq\""), "only in application.conf");
 
         final JsonNode diagnostics = getJson("/diagnostics");
         assertEquals(1, diagnostics.path("upstreams").size());

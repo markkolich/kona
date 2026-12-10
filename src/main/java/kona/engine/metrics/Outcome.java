@@ -55,7 +55,7 @@ public enum Outcome {
 
     /**
      * From the cache, expired (RFC 8767): upstream failed the question, so its last answer was
-     * served stale; or, with the cache's serve-expired, served at once while it's refreshed.
+     * served stale; or, with the cache's serve-expired, served while it's refreshed from upstream.
      */
     STALE("stale", "stale", Series.HERE),
 

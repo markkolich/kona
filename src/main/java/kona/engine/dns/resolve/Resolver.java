@@ -68,7 +68,7 @@ import java.util.stream.Collectors;
  * <p>When upstream fails a question (no answer in time, or SERVFAIL or REFUSED) whose answer has
  * expired from the cache but is still kept, that answer is served stale instead (RFC 8767), and
  * for a while after, at once. With the cache's serve-expired, an expired answer still kept is
- * served at once whenever it's asked for, and refreshed from upstream behind it. A cached answer
+ * served stale whenever it's asked for, and refreshed from upstream behind it. A cached answer
  * asked for near the end of its life is refreshed from upstream ahead of time, with no client
  * waiting.
  *
@@ -219,7 +219,7 @@ public final class Resolver {
      * @param blockedFromCache queries blocked upstream (or dropped as rebinding) answered from the
      *     cache: counted in {@code outcomes} as blocked upstream, but answered here
      * @param prefetched cached answers refreshed from upstream ahead of their expiry
-     * @param expiredRefreshed expired answers served at once and refreshed from upstream behind
+     * @param expiredRefreshed expired answers served stale and refreshed from upstream behind
      *     them (the cache's serve-expired)
      */
     public record Counters(
@@ -425,15 +425,15 @@ public final class Resolver {
                     + TimeUnit.MILLISECONDS.toSeconds(ResponseCache.FAILURE_RECHECK_MILLIS) + " s");
             return;
         }
-        // Expired, and served at once all the same (serve-expired), while it's asked of upstream
+        // Expired, and served stale all the same (serve-expired), while it's asked of upstream
         // again behind it: once, however many clients ask meanwhile.
         final Message expired = cache_.expired(key, now);
         if (expired != null) {
             final boolean refreshing = pending_.containsKey(key);
             final boolean refresh = !refreshing && pending_.size() < maxPending_ / 2;
-            final String why = refresh ? "served at once, refreshing from upstream"
-                    : refreshing ? "served at once, already being refreshed"
-                    : "served at once, not refreshed: too many questions waiting on upstream";
+            final String why = refresh ? "served stale, refreshing from upstream"
+                    : refreshing ? "served stale, already being refreshed"
+                    : "served stale, not refreshed: too many questions waiting on upstream";
             answerStale(name, expired, request, reply, why);
             if (refresh) {
                 expiredRefreshed_++;
@@ -537,7 +537,7 @@ public final class Resolver {
         if (expired != null) {
             final Dropped dropped = dropped(rules_, name, expired);
             return new Preview(dropped != null ? dropped.outcome() : Outcome.STALE,
-                    "expired: served at once, and asked of upstream again behind it"
+                    "expired: served stale, refreshing from upstream"
                             + (dropped != null ? " (" + dropped.why() + ")" : ""),
                     dropped != null ? ImmutableList.of() : expired.summaries(MAX_LOGGED_ANSWERS));
         }

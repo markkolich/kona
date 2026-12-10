@@ -70,7 +70,7 @@ It replaces dnsmasq's DNS, option for option:
 | `server=...`, `no-resolv`, `all-servers` | `kona.upstream.servers`: every server asked at once, the first good answer used |
 | `cache-size`, `min-cache-ttl`, `no-negcache` | `kona.cache.size`, `min-ttl`, `negative = false` (to cache "not found" answers: `negative = true`) |
 | `neg-ttl` | `kona.cache.no-records-without-soa-ttl` (for "no records" answers only; "not found" ones without an SOA aren't kept) |
-| `use-stale-cache` (2.90) | `kona.cache.serve-expired = true`, `kona.cache.stale = 1d`: served at once and refreshed behind it; with `serve-expired = false`, served only once upstream fails |
+| `use-stale-cache` | `kona.cache.serve-expired = true`, `kona.cache.stale = 1d`: served stale and refreshed from upstream behind it; with `serve-expired = false`, served only once upstream fails |
 | `domain-needed`, `bogus-priv` | `kona.rules.domain-needed`, `bogus-priv` (on by default) |
 | `local=/foobar.local/` | `kona.rules.local-domains = ["foobar.local"]` |
 | `stop-dns-rebind`, `rebind-localhost-ok`, `rebind-domain-ok` | `kona.rules.rebind-protection`, `rebind-localhost-ok`, `rebind-ok-domains` |
@@ -100,7 +100,7 @@ In dev, access the admin control view at http://localhost:8080/kona/.
   most.
 - **Hosts file**: what was read, and a lookup that says how Kona would answer any name, without asking
   anyone.
-- **Configuration** and **Diagnostics**: every setting with its dnsmasq equivalent; counters, the cache,
+- **Configuration** and **Diagnostics**: every setting and where it was set; counters, the cache,
   and each upstream server's answers, errors and round trip.
 
 Everything is in the JSON API under `/kona/api/v1`, e.g. `curl http://localhost:8080/kona/api/v1/queries`.

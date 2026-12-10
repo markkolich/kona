@@ -187,6 +187,6 @@ onBeforeUnmount(() => {
       </svg>
       <span class="live-scale muted">{{ scaleLabel }}/s</span>
     </div>
-    <div class="axis"><span>60 s ago</span><span>now</span></div>
+    <div class="axis"><span>-60s</span><span>now</span></div>
   </div>
 </template>
