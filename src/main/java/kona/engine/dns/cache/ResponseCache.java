@@ -27,14 +27,17 @@
 package kona.engine.dns.cache;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import kona.engine.dns.DnsWireException;
 import kona.engine.dns.Message;
 import kona.engine.dns.Rcodes;
+import kona.engine.dns.RecordTypes;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.Set;
 
 /**
  * Upstream answers, kept for as long as their TTLs say (as dnsmasq's cache does), so the same
@@ -52,9 +55,10 @@ import java.util.OptionalLong;
  * {@code noRecordsMinTtlSeconds} (names with no record of a type, HTTPS say, are asked about all
  * the time), a "not found" one's to {@code notFoundMinTtlSeconds} (a name that doesn't exist at
  * all, which is riskier to keep: one just created stays missing until then). A "no records" answer
- * with no SOA, which says nothing of how long to keep it, is kept only with
- * {@code noRecordsWithoutSoaTtlSeconds}, as if its SOA said that (dnsmasq's neg-ttl): how NextDNS
- * answers a name it blocks when asked for its HTTPS or AAAA record, again and again.
+ * to an AAAA or HTTPS question with no SOA, which says nothing of how long to keep it, is kept only
+ * with {@code noRecordsWithoutSoaTtlSeconds}, as if its SOA said that (dnsmasq's neg-ttl, but for
+ * only those types): how NextDNS answers a name it blocks when asked for those, again and again.
+ * Of any other type it isn't kept ({@link #NO_SOA_KEPT_TYPES}).
  *
  * <p>With {@code staleMillis}, an answer is kept that long past its expiry, to be served while
  * upstream fails (RFC 8767's serve-stale): only after a question for it fails, every TTL
@@ -92,6 +96,14 @@ public final class ResponseCache {
      * of time, as unbound's prefetch does.
      */
     private static final long PREFETCH_DIVISOR = 10L;
+
+    /**
+     * The question types whose "no records" answers without an SOA are kept for
+     * {@code noRecordsWithoutSoaTtlSeconds}: what NextDNS answers that way for a name it blocks.
+     * Only these, so an empty answer of another type (an A record, say, from a server having a bad
+     * moment) isn't kept that long.
+     */
+    private static final Set<Integer> NO_SOA_KEPT_TYPES = ImmutableSet.of(RecordTypes.AAAA, RecordTypes.HTTPS);
 
     private static final long MILLIS_PER_SECOND = 1_000L;
     private static final float LOAD_FACTOR = 0.75f;
@@ -226,8 +238,8 @@ public final class ResponseCache {
      * @param noRecordsMinTtlSeconds "no records" answers (NOERROR, none of the type) are kept at
      *     least this long, whatever their SOA says, at most {@code maxTtlSeconds}; 0 for as it says
      * @param notFoundMinTtlSeconds and "not found" answers (NXDOMAIN) this long
-     * @param noRecordsWithoutSoaTtlSeconds how long a "no records" answer with no SOA is kept, as if
-     *     its SOA said so; 0 for not at all
+     * @param noRecordsWithoutSoaTtlSeconds how long a "no records" answer to an AAAA or HTTPS question
+     *     with no SOA is kept, as if its SOA said so; 0 for not at all
      * @param staleMillis how long past its expiry an answer is kept to be served stale; 0 for never
      * @param serveExpired whether an expired answer still kept is served whenever it's asked for,
      *     while it's refreshed, rather than only when upstream fails
@@ -390,12 +402,15 @@ public final class ResponseCache {
 
     /**
      * How long a negative answer may be kept: its SOA's negative TTL; or, for a "no records" answer
-     * with no SOA, {@code noRecordsWithoutSoaTtlSeconds}, if set; or empty, not to keep it.
+     * to an AAAA or HTTPS question with no SOA, {@code noRecordsWithoutSoaTtlSeconds}, if set; or
+     * empty, not to keep it.
      */
     private OptionalLong negativeTtl(
+            final int type,
             final Message response) {
         final OptionalLong fromSoa = response.negativeTtl();
-        if (fromSoa.isPresent() || response.rcode() != Rcodes.NOERROR || noRecordsWithoutSoaTtlSeconds_ == 0L) {
+        if (fromSoa.isPresent() || response.rcode() != Rcodes.NOERROR || noRecordsWithoutSoaTtlSeconds_ == 0L
+                || !NO_SOA_KEPT_TYPES.contains(type)) {
             return fromSoa;
         }
         return OptionalLong.of(noRecordsWithoutSoaTtlSeconds_);
@@ -421,7 +436,7 @@ public final class ResponseCache {
             stored = response.withTtls(this::clamp);
             lifetime = stored.minTtl();
         } else if (negative_ && (response.rcode() == Rcodes.NXDOMAIN || response.rcode() == Rcodes.NOERROR)) {
-            final OptionalLong negativeTtl = negativeTtl(response);
+            final OptionalLong negativeTtl = negativeTtl(key.type(), response);
             if (negativeTtl.isEmpty()) {
                 return false;
             }

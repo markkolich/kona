@@ -45,7 +45,13 @@ public final class ResponseCacheTest {
 
     private static ResponseCache.Key key(
             final String name) {
-        return new ResponseCache.Key(name, TestDns.A, 1, false, false);
+        return key(name, TestDns.A);
+    }
+
+    private static ResponseCache.Key key(
+            final String name,
+            final int type) {
+        return new ResponseCache.Key(name, type, 1, false, false);
     }
 
     private static Message answer(
@@ -53,8 +59,17 @@ public final class ResponseCacheTest {
             final int rcode,
             final List<byte[]> answers,
             final List<byte[]> authority) throws Exception {
-        final FakeUpstream.Query query = new FakeUpstream.Query(name, TestDns.A, 1, false, false, false,
-                TestDns.query(1, name, TestDns.A), new InetSocketAddress("127.0.0.1", 53));
+        return answer(name, TestDns.A, rcode, answers, authority);
+    }
+
+    private static Message answer(
+            final String name,
+            final int type,
+            final int rcode,
+            final List<byte[]> answers,
+            final List<byte[]> authority) throws Exception {
+        final FakeUpstream.Query query = new FakeUpstream.Query(name, type, 1, false, false, false,
+                TestDns.query(1, name, type), new InetSocketAddress("127.0.0.1", 53));
         return Message.parse(FakeUpstream.answer(query, rcode, false, answers, authority));
     }
 
@@ -192,14 +207,21 @@ public final class ResponseCacheTest {
     public void keepsNoRecordsWithoutAnSoaOnlyWhenToldHowLong() throws Exception {
         // How NextDNS answers a blocked name's HTTPS or AAAA question: no records, and no SOA to say
         // for how long.
-        final Message noSoa = answer("blocked.example.com", TestDns.NOERROR, ImmutableList.of(), ImmutableList.of());
+        final Message noSoa = answer("blocked.example.com", TestDns.HTTPS, TestDns.NOERROR, ImmutableList.of(),
+                ImmutableList.of());
+        final ResponseCache.Key https = key("blocked.example.com", TestDns.HTTPS);
         final ResponseCache asDnsmasq = new ResponseCache(10, 0L, 86_400L, true, 3_600L, 0L, 0L, 0L, false, false);
-        assertFalse(asDnsmasq.put(key("blocked.example.com"), noSoa, 0L), "not kept, even with no-records-min-ttl");
+        assertFalse(asDnsmasq.put(https, noSoa, 0L), "not kept, even with no-records-min-ttl");
 
         final ResponseCache cache = new ResponseCache(10, 0L, 86_400L, true, 0L, 0L, 21_600L, 0L, false, false);
-        assertTrue(cache.put(key("blocked.example.com"), noSoa, 0L));
-        assertNotNull(cache.get(key("blocked.example.com"), 21_599_000L));
-        assertNull(cache.get(key("blocked.example.com"), 21_600_000L), "6 hours");
+        assertTrue(cache.put(https, noSoa, 0L));
+        assertNotNull(cache.get(https, 21_599_000L));
+        assertNull(cache.get(https, 21_600_000L), "6 hours");
+        // AAAA too, but no other type: an empty A answer without an SOA isn't kept.
+        assertTrue(cache.put(key("blocked.example.com", TestDns.AAAA), answer("blocked.example.com", TestDns.AAAA,
+                TestDns.NOERROR, ImmutableList.of(), ImmutableList.of()), 0L));
+        assertFalse(cache.put(key("blocked.example.com"), answer("blocked.example.com", TestDns.NOERROR,
+                ImmutableList.of(), ImmutableList.of()), 0L), "not an A");
         // Only no records: a "not found" answer without an SOA still isn't kept.
         assertFalse(cache.put(key("nosoa.example.com"), answer("nosoa.example.com", TestDns.NXDOMAIN,
                 ImmutableList.of(), ImmutableList.of()), 0L));
@@ -211,13 +233,13 @@ public final class ResponseCacheTest {
         // no-records-min-ttl still applies on top, max-ttl caps it, and nothing negative is kept
         // without kona.cache.negative.
         final ResponseCache raised = new ResponseCache(10, 0L, 86_400L, true, 43_200L, 0L, 21_600L, 0L, false, false);
-        assertTrue(raised.put(key("blocked.example.com"), noSoa, 0L));
-        assertNotNull(raised.get(key("blocked.example.com"), 43_199_000L));
+        assertTrue(raised.put(https, noSoa, 0L));
+        assertNotNull(raised.get(https, 43_199_000L));
         final ResponseCache capped = new ResponseCache(10, 0L, 600L, true, 0L, 0L, 21_600L, 0L, false, false);
-        assertTrue(capped.put(key("blocked.example.com"), noSoa, 0L));
-        assertNull(capped.get(key("blocked.example.com"), 600_000L));
+        assertTrue(capped.put(https, noSoa, 0L));
+        assertNull(capped.get(https, 600_000L));
         final ResponseCache noNegative = new ResponseCache(10, 0L, 86_400L, false, 0L, 0L, 21_600L, 0L, false, false);
-        assertFalse(noNegative.put(key("blocked.example.com"), noSoa, 0L));
+        assertFalse(noNegative.put(https, noSoa, 0L));
     }
 
     @Test

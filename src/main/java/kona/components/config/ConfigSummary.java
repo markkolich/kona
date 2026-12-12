@@ -129,7 +129,7 @@ public final class ConfigSummary {
                                 raw("cache.no-records-min-ttl")),
                         setting("cache.not-found-min-ttl", "Not-found answers kept at least",
                                 raw("cache.not-found-min-ttl")),
-                        setting("cache.no-records-without-soa-ttl", "No-records answers without an SOA kept",
+                        setting("cache.no-records-without-soa-ttl", "AAAA/HTTPS no-records answers without an SOA kept",
                                 raw("cache.no-records-without-soa-ttl")),
                         setting("cache.stale", "Expired answers kept to serve, for", raw("cache.stale")),
                         setting("cache.serve-expired", "Expired answers served stale, then refreshed",
