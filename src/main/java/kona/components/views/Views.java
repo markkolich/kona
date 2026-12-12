@@ -105,7 +105,7 @@ public final class Views {
          */
         NEGATIVE,
         /**
-         * Expired, kept to be served if upstream fails.
+         * Expired, kept to be served stale.
          */
         EXPIRED;
 
@@ -327,8 +327,9 @@ public final class Views {
                 ? "including " + Formats.count(rebind) + " rebind (a private address)"
                 : "answered here with no records";
         final String heldDetail = "of " + Formats.count(capacity) + " (" + Formats.share(held, capacity) + " full)";
+        final boolean serveExpired = dns_.getConfig().isCacheServeExpired();
         final String expiredDetail = "kept " + Formats.duration(dns_.getConfig().getCacheStale())
-                + " for when upstream fails";
+                + (serveExpired ? ", served stale while refreshed" : " for when upstream fails");
         final List<View.Tile> tiles = ImmutableList.of(
                 new View.Tile("Answers held", Formats.count(held), "", heldDetail),
                 new View.Tile("Blocked upstream", Formats.count(blocked + rebind), "", blockedDetail),
@@ -469,7 +470,7 @@ public final class Views {
         rows.add(new View.Row("Failed on a bug (logged)", Formats.count(counters.failed())));
         rows.add(new View.Row("Waiting on upstream", String.valueOf(counters.pending())));
         rows.add(new View.Row("Refreshed before expiry (prefetch)", Formats.count(counters.prefetched())));
-        rows.add(new View.Row("Served expired, then refreshed", Formats.count(counters.expiredRefreshed())));
+        rows.add(new View.Row("Served stale, then refreshed", Formats.count(counters.expiredRefreshed())));
 
         final ResponseCache.Stats cache = data.cache();
         final String hits = Formats.count(cache.hits()) + " (" + Formats.share(cache.hits(),

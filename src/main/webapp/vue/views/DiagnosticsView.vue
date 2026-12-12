@@ -11,7 +11,7 @@ const tls = computed(() => !!view.value && view.value.upstreams.some((u) => u.co
 
 <template>
   <h1>Diagnostics</h1>
-  <p class="sub">Counts since server started.</p>
+  <p class="sub">Counts since Kona started.</p>
   <PageState :data="view" :error="error">
     <h2>Upstream servers</h2>
     <div class="scroll">
@@ -24,7 +24,6 @@ const tls = computed(() => !!view.value && view.value.upstreams.some((u) => u.co
         </tbody>
       </table>
     </div>
-    <p class="note">Every question goes to every server; the first good answer is used, and the others are still waited for, to time them: a timeout is a question a server didn't answer in time, even when another's answer was used. Rejected answers came from the wrong place or didn't match the question.<template v-if="tls"> Every server is asked over TLS, on one connection kept open; a failed connection (a certificate that isn't right, say) fails what was waiting on it.</template></p>
     <div class="grid">
       <div>
         <h3>Server</h3>

@@ -96,7 +96,7 @@ public final class ConfigSummary {
         sections_ = ImmutableList.of(
                 new Section("Listening", ImmutableList.of(
                         setting("dns.bind", "UDP and TCP on", address(dns.getBind())),
-                        setting("dns.allow", "Answers queries from", String.join(", ",
+                        setting("dns.allow", "Networks answered", String.join(", ",
                                 dns.getAllow().stream().map(Object::toString).toList())),
                         setting("dns.client-subnet-from", "Clients named by EDNS Client Subnet from",
                                 dns.getClientSubnetFrom().isEmpty() ? "nobody" : String.join(", ",
@@ -115,8 +115,8 @@ public final class ConfigSummary {
                 new Section("Upstream", ImmutableList.of(
                         setting("upstream.servers", "Servers, all asked at once", dns.getUpstreams().stream()
                                 .map(ConfigSummary::address).collect(Collectors.joining(", "))),
-                        setting("upstream.tls-name", "Asked over TLS, certificates for",
-                                dns.getUpstreamTlsName().orElse("no: plain DNS")),
+                        setting("upstream.tls-name", "TLS server name",
+                                dns.getUpstreamTlsName().orElse("none: plain DNS")),
                         setting("upstream.timeout", "Gives up after", raw("upstream.timeout")),
                         setting("upstream.max-pending", "Questions waiting, at most",
                                 String.valueOf(dns.getUpstreamMaxPending())))),
@@ -131,7 +131,7 @@ public final class ConfigSummary {
                                 raw("cache.not-found-min-ttl")),
                         setting("cache.no-records-without-soa-ttl", "AAAA/HTTPS no-records answers without an SOA kept",
                                 raw("cache.no-records-without-soa-ttl")),
-                        setting("cache.stale", "Expired answers kept to serve, for", raw("cache.stale")),
+                        setting("cache.stale", "Expired answers kept for", raw("cache.stale")),
                         setting("cache.serve-expired", "Expired answers served stale, then refreshed",
                                 onOff(dns.isCacheServeExpired())),
                         setting("cache.prefetch", "Answers in use refreshed before they expire",

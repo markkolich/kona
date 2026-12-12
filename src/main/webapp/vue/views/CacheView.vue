@@ -246,7 +246,7 @@ const shows = [
               </template>
               <div v-else-if="e.standIn" class="muted small">not in the cache</div>
               <template v-else>
-                <span v-if="e.expired" class="pill outcome o-stale" title="Kept to be served if upstream fails">expired</span>
+                <span v-if="e.expired" class="pill outcome o-stale" title="Past its TTL, kept to serve stale">expired</span>
                 <span v-else-if="e.refreshing" class="pill outcome o-forwarded" title="Asked for near its expiry, so a fresh answer was asked of upstream">refresh asked</span>
                 <div class="muted small">{{ e.expires }}</div>
               </template>
@@ -259,6 +259,6 @@ const shows = [
         </tbody>
       </table>
     </div>
-    <p class="note">Showing the newest {{ view.entries.length }} of {{ view.matched }} matching; the cache holds {{ view.held }}. An answer blocked upstream is passed on as no records whenever it's served. An expired one is kept only to be served if upstream fails. ↻ forgets an answer and forces a cache refresh.</p>
+    <p class="note">Showing the newest {{ view.entries.length }} of {{ view.matched }} matching; the cache holds {{ view.held }}. ↻ forgets an answer and asks upstream again.</p>
   </PageState>
 </template>

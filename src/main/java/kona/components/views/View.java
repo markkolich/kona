@@ -382,7 +382,7 @@ public final class View {
      * @param added when it was cached, "Dec 8 11:02:05"
      * @param age how long ago that was, "12m 03s ago"
      * @param expires when it expires, "in 47m 12s", or expired, "3m 05s ago"
-     * @param expired whether it has expired, and is kept only to be served if upstream fails
+     * @param expired whether it has expired, and is kept to be served stale
      * @param refreshing whether a refresh ahead of its expiry has been sent
      */
     public record CacheEntry(

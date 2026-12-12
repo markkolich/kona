@@ -541,8 +541,8 @@ public final class Resolver {
                             + (dropped != null ? " (" + dropped.why() + ")" : ""),
                     dropped != null ? ImmutableList.of() : expired.summaries(MAX_LOGGED_ANSWERS));
         }
-        return new Preview(Outcome.FORWARDED, "expired from the cache: asked of upstream, the expired answer "
-                + "served if that fails", ImmutableList.of());
+        return new Preview(Outcome.FORWARDED, "expired: asked of upstream, served stale if that fails",
+                ImmutableList.of());
     }
 
     public Counters counters() {
