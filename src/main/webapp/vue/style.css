@@ -46,7 +46,9 @@ h3 { margin: 16px 0 4px; font-size: 12px; color: var(--muted); text-transform: u
 .upstream-key { color: var(--upstream); }
 .blocked-key { color: var(--blocked); }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 0 24px; }
-.scroll { overflow-x: auto; }
+/* Positioned, so it clips what's absolutely positioned inside it too (the Cache table's hidden
+   "Refresh" heading), which would otherwise widen the page on a phone. */
+.scroll { overflow-x: auto; position: relative; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
