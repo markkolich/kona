@@ -181,7 +181,7 @@ public final class Cidr {
             final int prefixLength) {
         final byte[] masked = address.clone();
         for (int i = 0; i < masked.length; i++) {
-            final int bits = Math.max(0, Math.min(BITS_PER_BYTE, prefixLength - i * BITS_PER_BYTE));
+            final int bits = Math.clamp(prefixLength - i * BITS_PER_BYTE, 0, BITS_PER_BYTE);
             masked[i] = (byte) (masked[i] & (BYTE_MASK << (BITS_PER_BYTE - bits)));
         }
 

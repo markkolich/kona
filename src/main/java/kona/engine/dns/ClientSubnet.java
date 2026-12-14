@@ -30,6 +30,8 @@ import javax.annotation.Nullable;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 
+import static kona.engine.dns.WireFormat.unsignedShort;
+
 /**
  * EDNS Client Subnet (RFC 7871): the option a forwarder adds to a query to say whose query it is.
  * Kona reads it only to tell apart the clients behind a forwarder it trusts, such as a VPN server
@@ -137,12 +139,6 @@ public final class ClientSubnet {
         }
 
         return -1;
-    }
-
-    private static int unsignedShort(
-            final byte[] bytes,
-            final int offset) {
-        return (bytes[offset] & BYTE) << BITS_PER_BYTE | (bytes[offset + 1] & BYTE);
     }
 
 }

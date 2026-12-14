@@ -205,7 +205,7 @@ public final class Views {
     public View.Queries queries(
             final long after,
             final int limit) throws Exception {
-        final int bounded = Math.max(1, Math.min(MAX_QUERIES, limit));
+        final int bounded = Math.clamp(limit, 1, MAX_QUERIES);
         final QueriesData data = dns_.call(() -> new QueriesData(dns_.getLog().newest(),
                 dns_.getLog().after(after, bounded), dns_.getResolver().getHosts()));
 

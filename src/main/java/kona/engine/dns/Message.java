@@ -348,7 +348,7 @@ public final class Message {
                 continue;
             }
 
-            final long changed = Math.max(0L, Math.min(UNSIGNED_INT, ttl.applyAsLong(record.ttl())));
+            final long changed = Math.clamp(ttl.applyAsLong(record.ttl()), 0L, UNSIGNED_INT);
             writeInt(copy, record.ttlOffset(), changed);
             records.add(new Record(record.section(), record.type(), record.dnsClass(), changed, record.ttlOffset(),
                     record.rdataOffset(), record.rdataLength()));

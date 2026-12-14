@@ -87,7 +87,7 @@ import java.util.Optional;
             final String filter,
             final Views.CacheShow show,
             final int limit) throws Exception {
-        final int bounded = Math.max(1, Math.min(MAX_CACHE_ENTRIES, limit));
+        final int bounded = Math.clamp(limit, 1, MAX_CACHE_ENTRIES);
         // Only the copy is made on the loop; each answer is immutable, so it's read here.
         final CacheData data = dns_.call(() -> {
             final long now = NettyLoop.now();
