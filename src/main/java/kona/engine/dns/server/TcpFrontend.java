@@ -117,6 +117,7 @@ public final class TcpFrontend extends ChannelInitializer<SocketChannel> {
                 ctx.close();
                 return;
             }
+
             open_++;
             counted_ = true;
             ctx.fireChannelActive();
@@ -129,6 +130,7 @@ public final class TcpFrontend extends ChannelInitializer<SocketChannel> {
                 open_--;
                 counted_ = false;
             }
+
             ctx.fireChannelInactive();
         }
 
@@ -183,6 +185,7 @@ public final class TcpFrontend extends ChannelInitializer<SocketChannel> {
                 ctx.close();
                 return;
             }
+
             ctx.fireUserEventTriggered(event);
         }
 
@@ -197,6 +200,7 @@ public final class TcpFrontend extends ChannelInitializer<SocketChannel> {
                 // a bug while answering a query.
                 resolver_.failed(Request.Transport.TCP, cause);
             }
+
             ctx.close();
         }
 

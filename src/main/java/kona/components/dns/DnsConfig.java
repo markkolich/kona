@@ -26,8 +26,8 @@
 
 package kona.components.dns;
 
-import kona.engine.net.Cidr;
 import kona.engine.dns.resolve.Rules;
+import kona.engine.net.Cidr;
 
 import java.net.InetSocketAddress;
 import java.nio.file.Path;

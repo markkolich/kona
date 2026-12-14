@@ -47,15 +47,18 @@ public final class Logs {
         if (value == null) {
             return "null";
         }
+
         final int length = Math.min(value.length(), MAX_LENGTH);
         final StringBuilder sb = new StringBuilder(length + 1);
         for (int i = 0; i < length; i++) {
             final char c = value.charAt(i);
             sb.append(c < FIRST_PRINTABLE || c == DELETE || Character.isISOControl(c) ? '?' : c);
         }
+
         if (value.length() > MAX_LENGTH) {
             sb.append('…');
         }
+
         return sb.toString();
     }
 

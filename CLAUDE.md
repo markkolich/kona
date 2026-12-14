@@ -60,12 +60,13 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     message (`Resolver.malformed`); anything else thrown while answering is a bug, counted on `/diagnostics`
     and logged with its stack trace at most once a minute (`Resolver.failed`; on TCP, not the connection's
     own `IOException`s).
-  - `engine/dns/resolve/Resolver` decides, in order: allow list (`kona.dns.allow`, else no reply at all); opcode,
+  - `engine/dns/resolve/Resolver` (with `LocalResolver` for the hosts file and rules, `UpstreamResolver` for
+    the cache and upstream, `QueryRecorder` for the counts and query log, and `Dropped`) decides, in order: allow list (`kona.dns.allow`, else no reply at all); opcode,
     question count, class and AXFR/IXFR (NOTIMP/FORMERR/REFUSED); the hosts file; `Rules` (local and reserved
     domains, plain names, private reverse lookups → NXDOMAIN, never forwarded); the cache; then upstream, with
     identical questions in flight sharing one upstream query (`pending_`). Upstream answers pointing a name at
     a private address are dropped to NOERROR with no records (rebind protection; all 0.0.0.0/:: is a
-    block upstream). They're cached as they came and dropped again on every hit (`Resolver.dropped`), so a
+    block upstream). They're cached as they came and dropped again on every hit (`Dropped.of`), so a
     name NextDNS blocks is asked of it once per TTL, not every time. Every query lands in the
     `QueryLog` with an `Outcome`.
   - `engine/dns/upstream/Forwarder`: each question gets its own UDP socket (a random port) and a random ID, goes
@@ -97,9 +98,9 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   - `engine/hosts/EtcHosts`: an immutable parsed hosts file. Names are lower cased; an address's first name
     answers its PTR; a name whose addresses are all 0.0.0.0/:: is blocked; blocklist entries share one
     `Entry`. Bad lines and names are skipped and counted.
-  - `engine/dns/cache/ResponseCache`: LRU of whole upstream answers keyed by name, type, class, DO and CD, not
+  - `engine/dns/cache/ResponseCache`: LRU (`util/LruMap`) of whole upstream answers keyed by name, type, class, DO and CD, not
     EDNS: kept without upstream's OPT record (`Message.withoutOpt`; one that can't come out cleanly isn't
-    cached), and `Resolver.forClient` adds Kona's own (`Message.withOpt`, the client's DO bit) for a client
+    cached), and `UpstreamResolver.forClient` adds Kona's own (`Message.withOpt`, the client's DO bit) for a client
     that sent one, so one copy serves both. Upstream's OPT options (padding over TLS, cookies, extended
     errors) never reach clients. TTLs clamped to `min-ttl`/`max-ttl` when stored and counted down when served. Negative answers only with
     `kona.cache.negative` and an SOA, for its negative TTL; "no records" ones (NOERROR, none of the type: HTTPS,
@@ -107,16 +108,17 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     with no SOA (NextDNS's answer for a blocked name's HTTPS or AAAA) only with
     `kona.cache.no-records-without-soa-ttl`, standing in for the SOA's TTL (dnsmasq's `neg-ttl`), and only
     for AAAA and HTTPS questions (`NO_SOA_KEPT_TYPES`): never an empty A. Expired answers are kept `kona.cache.stale` longer (RFC 8767, and
-    saved across restarts with a negative `remainingMillis`): `Resolver.upstreamFailed` serves one when
+    saved across restarts with a negative `remainingMillis`): `UpstreamResolver.upstreamFailed` serves one when
     upstream times out or answers SERVFAIL/REFUSED, every TTL 30 s (`Outcome.STALE`, dropped again if it
     was a block), and for `FAILURE_RECHECK_MILLIS` after, at once (`staleAfterFailure`). With
     `kona.cache.serve-expired`, any expired answer still kept is served stale (`ResponseCache.expired`,
-    `Outcome.STALE`, TTL 30 s) and asked of upstream again behind it, once (`askAhead`, while under half of
+    `Outcome.STALE`, TTL 30 s) and asked of upstream again behind it, once (`UpstreamResolver.askAhead`, while under half of
     `max-pending` is in use; `Counters.expiredRefreshed`). With
     `kona.cache.prefetch`, a hit in the last tenth of an answer's life sends one refresh with no client
-    waiting (`takePrefetch`, `Resolver.prefetch`), only while under half of `max-pending` is in use; its
+    waiting (`takePrefetch`, `UpstreamResolver.prefetch`), only while under half of `max-pending` is in use; its
     `pending_` entry has no waiters, so clients asking once the answer expires join it. The Resolver's
-    clock is `NettyLoop::now` but in `ResolverTest` (`setClock`).
+    clock is `NettyLoop::now` but in the resolver tests (`AbstractResolverTest`, `setClock`); its parts
+    (`LocalResolver`, `UpstreamResolver`, `QueryRecorder`) read it through the `Resolver`.
   - `engine/metrics/`: `QueryLog` (ring of the last `kona.query-log.size` queries with sequence numbers, for
     the live tail), `RateMeter` (queries per second by series for the live chart, and each minute of the
     last 24 hours by series with its median upstream round trip, for the day chart, and how many queries
@@ -211,4 +213,10 @@ exactly 8 more than the statement (never deeper: extract a local instead), field
 `/* package */` on package-private members, Javadoc summary sentences end with a period, overloads next to
 each other, method names of two characters or more, and the MIT license header is on every `.java` file.
 Collections: Guava `Immutable*` wherever possible, `Lists.newArrayList()` / `Maps.newHashMap()` /
-`Sets.newHashSet()` otherwise. Use `foobar`-style placeholder names in tests.
+`Sets.newHashSet()` otherwise. Use `foobar`-style placeholder names in tests. The style these rules enforce, and the parts no rule can
+check, are written down in `CODESTYLE.md` at the root of kolich-parent: read it before writing new code.
+Since kolich-parent 1.4.0 the rules also require: fields assigned in a constructor rather than where they
+are declared, public methods before private ones, a method that can return null annotated `@Nullable`,
+Javadoc in prose without `@param` or `@return` tags, streams collected with Guava's immutable collectors
+(never `Collectors.toList()` or `Stream.toList()`), test method names that end in `Test`, and files of at
+most 500 lines.

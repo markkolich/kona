@@ -39,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public final class CidrTest {
 
     @Test
-    public void matchesItsOwnFamily() {
+    public void matchesItsOwnFamilyTest() {
         final Cidr lan = Cidr.parse("192.168.0.0/16");
         assertTrue(lan.contains(InetAddresses.forString("192.168.77.10")));
         assertFalse(lan.contains(InetAddresses.forString("192.169.0.1")));
@@ -52,7 +52,7 @@ public final class CidrTest {
     }
 
     @Test
-    public void treatsIpv4MappedAddressesAsIpv4() throws Exception {
+    public void treatsIpv4MappedAddressesAsIpv4Test() throws Exception {
         final byte[] mapped = new byte[16];
         mapped[10] = (byte) 0xFF;
         mapped[11] = (byte) 0xFF;
@@ -64,7 +64,7 @@ public final class CidrTest {
     }
 
     @Test
-    public void refusesWhatIsntANetwork() {
+    public void refusesWhatIsntANetworkTest() {
         assertThrows(IllegalArgumentException.class, () -> Cidr.parse("example.com/8"));
         assertThrows(IllegalArgumentException.class, () -> Cidr.parse("10.0.0.0/33"));
         assertThrows(IllegalArgumentException.class, () -> Cidr.parse("10.0.0.0/x"));
@@ -73,13 +73,13 @@ public final class CidrTest {
     }
 
     @Test
-    public void makesANetworkFromBytes() {
+    public void makesANetworkFromBytesTest() {
         assertEquals(Cidr.parse("192.168.0.0/16"), Cidr.of(new byte[] {(byte) 192, (byte) 168, 77, 10}, 16), "masked");
         assertEquals(Cidr.parse("fd00::/8"), Cidr.of(InetAddresses.forString("fd00::12").getAddress(), 8));
     }
 
     @Test
-    public void containsTheNetworksWhollyWithinIt() {
+    public void containsTheNetworksWhollyWithinItTest() {
         final Cidr lan = Cidr.parse("192.168.0.0/16");
         assertTrue(lan.contains(Cidr.parse("192.168.77.0/24")));
         assertTrue(lan.contains(Cidr.parse("192.168.77.10/32")));

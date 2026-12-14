@@ -61,9 +61,9 @@ public final class Names {
     /**
      * The network a name in the reverse tree is about.
      *
-     * @param network the network its address labels spell out
-     * @param below whether the name has other labels in front of those, so it's a name under the
-     *     network's own rather than the network's
+     * <p>{@code network}: the network its address labels spell out. {@code below}: whether the name
+     * has other labels in front of those, so it's a name under the network's own rather than the
+     * network's.
      */
     public record ReverseNetwork(
             Cidr network,
@@ -101,12 +101,14 @@ public final class Names {
         if (name.length() > MAX_NAME_LENGTH || name.startsWith(".") || name.contains("..")) {
             return false;
         }
+
         for (int i = 0; i < name.length(); i++) {
             final char c = name.charAt(i);
             if (c < FIRST_PRINTABLE || c > LAST_PRINTABLE) {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -139,9 +141,11 @@ public final class Names {
         if (name.endsWith(IPV4_REVERSE)) {
             return reverseIpv4(name.substring(0, name.length() - IPV4_REVERSE.length()));
         }
+
         if (name.endsWith(IPV6_REVERSE)) {
             return reverseIpv6(name.substring(0, name.length() - IPV6_REVERSE.length()));
         }
+
         return Optional.empty();
     }
 
@@ -158,9 +162,11 @@ public final class Names {
         if (name.endsWith(IPV4_REVERSE)) {
             return readReverseNetwork(name.substring(0, name.length() - IPV4_REVERSE.length()), false);
         }
+
         if (name.endsWith(IPV6_REVERSE)) {
             return readReverseNetwork(name.substring(0, name.length() - IPV6_REVERSE.length()), true);
         }
+
         return Optional.empty();
     }
 
@@ -175,12 +181,16 @@ public final class Names {
             for (int i = bytes.length - 1; i >= 0; i--) {
                 name.append(bytes[i] & MAX_OCTET).append('.');
             }
+
             return name.append("in-addr.arpa").toString();
         }
+
         for (int i = bytes.length - 1; i >= 0; i--) {
             name.append(Character.forDigit(bytes[i] & 0xF, HEX)).append('.')
-                    .append(Character.forDigit((bytes[i] >> NIBBLE_BITS) & 0xF, HEX)).append('.');
+                    .append(Character.forDigit((bytes[i] >> NIBBLE_BITS) & 0xF, HEX))
+                    .append('.');
         }
+
         return name.append("ip6.arpa").toString();
     }
 
@@ -190,17 +200,20 @@ public final class Names {
         if (octets.size() != IPV4_LABELS) {
             return Optional.empty();
         }
+
         final StringBuilder address = new StringBuilder();
         for (int i = octets.size() - 1; i >= 0; i--) {
             final int octet = octet(octets.get(i));
             if (octet < 0) {
                 return Optional.empty();
             }
+
             address.append(octet);
             if (i > 0) {
                 address.append('.');
             }
         }
+
         return Optional.of(InetAddresses.forString(address.toString()));
     }
 
@@ -221,16 +234,20 @@ public final class Names {
             if (value < 0) {
                 break;
             }
+
             if (ipv6) {
                 network[read / 2] |= (byte) (read % 2 == 0 ? value << NIBBLE_BITS : value);
             } else {
                 network[read] = (byte) value;
             }
+
             read++;
         }
+
         if (read == 0) {
             return Optional.empty();
         }
+
         final int prefixLength = read * (ipv6 ? NIBBLE_BITS : Byte.SIZE);
         return Optional.of(new ReverseNetwork(Cidr.of(network, prefixLength), read < parts.size()));
     }
@@ -243,6 +260,7 @@ public final class Names {
         if (label.isEmpty() || label.length() > 3 || !label.chars().allMatch(Character::isDigit)) {
             return -1;
         }
+
         final int value = Integer.parseInt(label);
         return value > MAX_OCTET ? -1 : value;
     }
@@ -261,14 +279,17 @@ public final class Names {
         if (nibbles.size() != IPV6_NIBBLES) {
             return Optional.empty();
         }
+
         final byte[] address = new byte[IPV6_BYTES];
         for (int i = 0; i < IPV6_NIBBLES; i++) {
             final int value = nibble(nibbles.get(IPV6_NIBBLES - 1 - i));
             if (value < 0) {
                 return Optional.empty();
             }
+
             address[i / 2] |= (byte) (i % 2 == 0 ? value << NIBBLE_BITS : value);
         }
+
         try {
             return Optional.of(InetAddress.getByAddress(address));
         } catch (final UnknownHostException e) {

@@ -50,12 +50,13 @@ public final class HardeningEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void dropsWhatIsntAQuery() throws Exception {
+    public void dropsWhatIsntAQueryTest() throws Exception {
         assertFalse(udpAnswers(new byte[] {1, 2, 3}), "too short for a header");
         final byte[] answer = TestDns.query(1, "example.com", TestDns.A);
         answer[2] |= (byte) 0x80;
         assertFalse(udpAnswers(answer), "a response, not a query");
         final byte[] truncated = TestDns.query(2, "example.com", TestDns.A);
+
         assertFalse(udpAnswers(Arrays.copyOf(truncated, truncated.length - 3)), "a question cut short");
         // Still answering.
         final DnsResponse response = udp(TestDns.query(3, "foobar.home.foobar", TestDns.A));
@@ -64,13 +65,14 @@ public final class HardeningEndToEndTest extends AbstractEndToEndTest {
         } finally {
             response.release();
         }
+
         final String diagnostics = getJson("/diagnostics").toString();
         assertTrue(diagnostics.contains("Not a query (dropped)"));
         assertTrue(diagnostics.contains("Failed on a bug (logged)"));
     }
 
     @Test
-    public void refusesWhatItDoesntServe() throws Exception {
+    public void refusesWhatItDoesntServeTest() throws Exception {
         expect(TestDns.NOTIMP, TestDns.queryWith(10, 2, 1, "example.com", TestDns.A, 1, null, false));
         expect(TestDns.FORMERR, TestDns.queryWith(11, 0, 2, "example.com", TestDns.A, 1, null, false));
         // CHAOS, as in version.bind.
@@ -81,7 +83,7 @@ public final class HardeningEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void closesTcpConnectionsThatSendGarbage() throws Exception {
+    public void closesTcpConnectionsThatSendGarbageTest() throws Exception {
         try (Socket socket = new Socket(dnsTcp_.getAddress(), dnsTcp_.getPort())) {
             socket.setSoTimeout(3_000);
             final DataOutputStream out = new DataOutputStream(socket.getOutputStream());
@@ -90,6 +92,7 @@ public final class HardeningEndToEndTest extends AbstractEndToEndTest {
             out.flush();
             assertTrue(isClosed(socket), "closed without an answer");
         }
+
         // Still answering.
         final DnsResponse response = tcp(TestDns.query(20, "laptop", TestDns.A));
         try {

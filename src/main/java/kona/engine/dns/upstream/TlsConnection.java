@@ -98,14 +98,14 @@ import java.util.concurrent.TimeUnit;
     private final Forwarder.ServerStats stats_;
     private final SecureRandom random_;
 
-    private final List<Ticket> queued_ = Lists.newArrayList();
-    private final Map<Integer, Ticket> live_ = Maps.newHashMap();
-    private final Set<Integer> abandoned_ = Sets.newHashSet();
+    private final List<Ticket> queued_;
+    private final Map<Integer, Ticket> live_;
+    private final Set<Integer> abandoned_;
 
     private Channel channel_;
     private boolean ready_;
     private boolean answered_;
-    private long lastWarnNanos_ = System.nanoTime() - WARN_EVERY_NANOS;
+    private long lastWarnNanos_;
 
     /**
      * What becomes of a question asked over the connection. Called on the event loop, at most
@@ -114,10 +114,10 @@ import java.util.concurrent.TimeUnit;
     /* package */ interface Listener {
 
         void answered(
-                Message response);
+                final Message response);
 
         void failed(
-                String reason);
+                final String reason);
 
     }
 
@@ -129,7 +129,7 @@ import java.util.concurrent.TimeUnit;
         private final Forwarder.Question question_;
         private final Listener listener_;
         private final long deadlineNanos_;
-        private int id_ = -1;
+        private int id_;
         private boolean afterAnswer_;
         private boolean retried_;
         private boolean done_;
@@ -138,6 +138,8 @@ import java.util.concurrent.TimeUnit;
                 final Forwarder.Question question,
                 final Listener listener,
                 final long deadlineNanos) {
+            id_ = -1;
+
             question_ = question;
             listener_ = listener;
             deadlineNanos_ = deadlineNanos;
@@ -151,6 +153,7 @@ import java.util.concurrent.TimeUnit;
             if (done_) {
                 return;
             }
+
             done_ = true;
             queued_.remove(this);
             if (id_ >= 0 && live_.get(id_) == this) {
@@ -188,6 +191,11 @@ import java.util.concurrent.TimeUnit;
             final SslContext sslContext,
             final Forwarder.ServerStats stats,
             final SecureRandom random) {
+        queued_ = Lists.newArrayList();
+        live_ = Maps.newHashMap();
+        abandoned_ = Sets.newHashSet();
+        lastWarnNanos_ = System.nanoTime() - WARN_EVERY_NANOS;
+
         loop_ = loop;
         server_ = server;
         tlsName_ = tlsName;
@@ -200,7 +208,8 @@ import java.util.concurrent.TimeUnit;
      * Asks {@code question}, connecting first if need be. The listener may hear at once, before
      * this returns, if too many questions are waiting.
      *
-     * @param deadlineNanos when the question gives up ({@link System#nanoTime()}): no retry after it
+     * <p>{@code deadlineNanos}: when the question gives up ({@link System#nanoTime()}): no retry
+     * after it.
      */
     /* package */ Ticket ask(
             final Forwarder.Question question,
@@ -211,6 +220,7 @@ import java.util.concurrent.TimeUnit;
             ticket.failed(MAX_LIVE + " questions already waiting on " + describe());
             return ticket;
         }
+
         if (ready_) {
             write(ticket);
             channel_.flush();
@@ -218,6 +228,7 @@ import java.util.concurrent.TimeUnit;
             queued_.add(ticket);
             connect();
         }
+
         return ticket;
     }
 
@@ -225,6 +236,7 @@ import java.util.concurrent.TimeUnit;
         if (channel_ != null) {
             return;
         }
+
         final Connection connection = new Connection();
         final ChannelFuture connected = new Bootstrap()
                 .group(loop_.getLoop())
@@ -265,6 +277,7 @@ import java.util.concurrent.TimeUnit;
         while (live_.containsKey(id) || abandoned_.contains(id)) {
             id = random_.nextInt(MAX_ID);
         }
+
         ticket.id_ = id;
         ticket.afterAnswer_ = answered_;
         live_.put(id, ticket);
@@ -283,6 +296,7 @@ import java.util.concurrent.TimeUnit;
             lastWarnNanos_ = now;
             LOG.warn("DNS over TLS: {}", reason);
         }
+
         final Channel channel = channel_;
         reset();
         failAll(reason);
@@ -315,11 +329,6 @@ import java.util.concurrent.TimeUnit;
      */
     private final class Connection extends SimpleChannelInboundHandler<ByteBuf> {
 
-        private boolean isCurrent(
-                final ChannelHandlerContext ctx) {
-            return ctx.channel() == channel_;
-        }
-
         @Override
         public void userEventTriggered(
                 final ChannelHandlerContext ctx,
@@ -327,16 +336,19 @@ import java.util.concurrent.TimeUnit;
             if (!isCurrent(ctx)) {
                 return;
             }
+
             if (event instanceof SslHandshakeCompletionEvent handshake) {
                 if (!handshake.isSuccess()) {
                     couldNotConnect("TLS with " + describe() + " failed: " + handshake.cause().getMessage());
                     return;
                 }
+
                 ready_ = true;
                 stats_.connected();
                 final List<Ticket> queued = ImmutableList.copyOf(queued_);
                 queued_.clear();
                 queued.forEach(TlsConnection.this::write);
+
                 ctx.flush();
             } else if (event instanceof IdleStateEvent && live_.isEmpty() && queued_.isEmpty()) {
                 // Forgotten before it's closed, so a question asked meanwhile gets a new connection.
@@ -352,6 +364,7 @@ import java.util.concurrent.TimeUnit;
             if (!isCurrent(ctx)) {
                 return;
             }
+
             final Message response;
             try {
                 response = Message.parse(ByteBufUtil.getBytes(frame));
@@ -359,19 +372,23 @@ import java.util.concurrent.TimeUnit;
                 stats_.rejected();
                 return;
             }
+
             final Ticket ticket = live_.remove(response.id());
             if (ticket == null) {
                 if (!abandoned_.remove(response.id())) {
                     stats_.rejected();
                 }
+
                 return;
             }
+
             if (!ticket.question_.isAnsweredBy(response, ticket.id_)) {
                 // Only this question fails: the others on the connection are fine.
                 stats_.rejected();
                 ticket.failed("an answer from " + describe() + " that doesn't match the question");
                 return;
             }
+
             answered_ = true;
             ticket.answered(response);
         }
@@ -382,10 +399,12 @@ import java.util.concurrent.TimeUnit;
             if (!isCurrent(ctx)) {
                 return;
             }
+
             if (!ready_) {
                 couldNotConnect("connection to " + describe() + " closed before TLS was set up");
                 return;
             }
+
             // The server may close an idle connection just as a question goes out on it: ask
             // those again, once, on a new connection, if they still have time.
             final long now = System.nanoTime();
@@ -401,6 +420,7 @@ import java.util.concurrent.TimeUnit;
                     ticket.failed("connection to " + describe() + " closed before it answered");
                 }
             }
+
             if (!queued_.isEmpty()) {
                 connect();
             }
@@ -414,6 +434,11 @@ import java.util.concurrent.TimeUnit;
             // and channelInactive deals with what was waiting.
             LOG.debug("DNS over TLS with {}: {}", describe(), cause.toString());
             ctx.close();
+        }
+
+        private boolean isCurrent(
+                final ChannelHandlerContext ctx) {
+            return ctx.channel() == channel_;
         }
 
     }

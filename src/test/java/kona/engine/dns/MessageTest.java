@@ -27,6 +27,7 @@
 package kona.engine.dns;
 
 import com.google.common.collect.ImmutableList;
+import kona.FakeAnswers;
 import kona.FakeUpstream;
 import kona.TestDns;
 import org.junit.jupiter.api.Test;
@@ -45,18 +46,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public final class MessageTest {
 
-    private static FakeUpstream.Query query(
-            final String name,
-            final int type) {
-        final byte[] raw = TestDns.query(0x4242, name, type);
-        return new FakeUpstream.Query(name, type, 0x4242, false, false, false, raw,
-                new InetSocketAddress("127.0.0.1", 53));
-    }
-
     @Test
-    public void readsAnAnswerInPlace() throws Exception {
-        final byte[] bytes = FakeUpstream.answer(query("Www.Example.com", TestDns.A), TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.1"), FakeUpstream.ipv6(60, "2001:db8::1")),
+    public void readsAnAnswerInPlaceTest() throws Exception {
+        final byte[] bytes = FakeAnswers.answer(query("Www.Example.com", TestDns.A), TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.1"), FakeAnswers.ipv6(60, "2001:db8::1")),
                 ImmutableList.of());
         final Message message = Message.parse(bytes);
         assertEquals(0x4242, message.id());
@@ -72,9 +65,9 @@ public final class MessageTest {
     }
 
     @Test
-    public void changesTheIdTtlsAndSpellingInACopy() throws Exception {
-        final byte[] bytes = FakeUpstream.answer(query("www.example.com", TestDns.A), TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.1")), ImmutableList.of());
+    public void changesTheIdTtlsAndSpellingInACopyTest() throws Exception {
+        final byte[] bytes = FakeAnswers.answer(query("www.example.com", TestDns.A), TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.1")), ImmutableList.of());
         final Message message = Message.parse(bytes);
         final Message changed = message.withId(7).withTtls(ttl -> ttl - 100).withQuestionName("WWW.example.COM");
         final Message reread = Message.parse(changed.toBytes());
@@ -88,9 +81,9 @@ public final class MessageTest {
     }
 
     @Test
-    public void truncatesToHeaderAndQuestion() throws Exception {
-        final byte[] bytes = FakeUpstream.answer(query("www.example.com", TestDns.A), TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.1")), ImmutableList.of());
+    public void truncatesToHeaderAndQuestionTest() throws Exception {
+        final byte[] bytes = FakeAnswers.answer(query("www.example.com", TestDns.A), TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.1")), ImmutableList.of());
         final Message message = Message.parse(bytes);
         assertSame(message, message.truncatedTo(bytes.length));
         final Message truncated = Message.parse(message.truncatedTo(bytes.length - 1).toBytes());
@@ -100,11 +93,11 @@ public final class MessageTest {
     }
 
     @Test
-    public void takesItsOptRecordOutAndPutsOneIn() throws Exception {
+    public void takesItsOptRecordOutAndPutsOneInTest() throws Exception {
         final FakeUpstream.Query edns = new FakeUpstream.Query("www.example.com", TestDns.A, 0x4242, false, true, false,
                 TestDns.query(0x4242, "www.example.com", TestDns.A), new InetSocketAddress("127.0.0.1", 53));
-        final byte[] bytes = FakeUpstream.answer(edns, TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.1")), ImmutableList.of());
+        final byte[] bytes = FakeAnswers.answer(edns, TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.1")), ImmutableList.of());
         final Message message = Message.parse(bytes);
         assertTrue(message.hasOpt());
 
@@ -128,14 +121,14 @@ public final class MessageTest {
     }
 
     @Test
-    public void leavesInAnOptRecordItCantTakeOutCleanly() throws Exception {
+    public void leavesInAnOptRecordItCantTakeOutCleanlyTest() throws Exception {
         final FakeUpstream.Query edns = new FakeUpstream.Query("www.example.com", TestDns.A, 0x4242, false, true, false,
                 TestDns.query(0x4242, "www.example.com", TestDns.A), new InetSocketAddress("127.0.0.1", 53));
-        final byte[] bytes = FakeUpstream.answer(edns, TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.1")), ImmutableList.of());
+        final byte[] bytes = FakeAnswers.answer(edns, TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.1")), ImmutableList.of());
 
         // Another record after it, whose name could point into what would move.
-        final byte[] after = FakeUpstream.ipv4(300, "192.0.2.2");
+        final byte[] after = FakeAnswers.ipv4(300, "192.0.2.2");
         final byte[] notLast = Arrays.copyOf(bytes, bytes.length + after.length);
         System.arraycopy(after, 0, notLast, bytes.length, after.length);
         notLast[11] = 2;
@@ -148,24 +141,25 @@ public final class MessageTest {
     }
 
     @Test
-    public void readsTheNegativeTtlFromTheSoa() throws Exception {
-        final Message message = Message.parse(FakeUpstream.answer(query("missing.example.com", TestDns.A),
-                TestDns.NXDOMAIN, false, ImmutableList.of(), ImmutableList.of(FakeUpstream.soa(3600, 60))));
+    public void readsTheNegativeTtlFromTheSoaTest() throws Exception {
+        final Message message = Message.parse(FakeAnswers.answer(query("missing.example.com", TestDns.A),
+                TestDns.NXDOMAIN, false, ImmutableList.of(), ImmutableList.of(FakeAnswers.soa(3600, 60))));
         assertEquals(TestDns.NXDOMAIN, message.rcode());
         assertEquals(60L, message.negativeTtl().getAsLong(), "the lower of its TTL and its minimum");
-        final Message noSoa = Message.parse(FakeUpstream.answer(query("missing.example.com", TestDns.A),
+        final Message noSoa = Message.parse(FakeAnswers.answer(query("missing.example.com", TestDns.A),
                 TestDns.NXDOMAIN, false, ImmutableList.of(), ImmutableList.of()));
         assertTrue(noSoa.negativeTtl().isEmpty());
     }
 
     @Test
-    public void refusesWhatItCantWalk() {
-        final byte[] good = FakeUpstream.answer(query("www.example.com", TestDns.A), TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.1")), ImmutableList.of());
+    public void refusesWhatItCantWalkTest() {
+        final byte[] good = FakeAnswers.answer(query("www.example.com", TestDns.A), TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.1")), ImmutableList.of());
         for (int length = 0; length < good.length; length++) {
             final byte[] cut = Arrays.copyOf(good, length);
             assertThrows(DnsWireException.class, () -> Message.parse(cut), "cut at " + length);
         }
+
         // A compression pointer that points forwards (here, at itself) could loop.
         final byte[] loop = good.clone();
         final int owner = loop.length - 16;
@@ -175,15 +169,24 @@ public final class MessageTest {
         // Two questions.
         final byte[] two = good.clone();
         two[5] = 2;
+
         assertThrows(DnsWireException.class, () -> Message.parse(two));
     }
 
     @Test
-    public void encodesNamesForTheWire() {
-        assertArrayEquals(TestDns.name("www.example.com"), Message.encodeName("www.example.com."));
-        assertArrayEquals(new byte[] {0}, Message.encodeName(""));
-        assertEquals(null, Message.encodeName("bad..name"));
-        assertEquals(null, Message.encodeName("sp ace.example.com"));
+    public void encodesNamesForTheWireTest() {
+        assertArrayEquals(TestDns.name("www.example.com"), WireFormat.encodeName("www.example.com."));
+        assertArrayEquals(new byte[] {0}, WireFormat.encodeName(""));
+        assertEquals(null, WireFormat.encodeName("bad..name"));
+        assertEquals(null, WireFormat.encodeName("sp ace.example.com"));
+    }
+
+    private static FakeUpstream.Query query(
+            final String name,
+            final int type) {
+        final byte[] raw = TestDns.query(0x4242, name, type);
+        return new FakeUpstream.Query(name, type, 0x4242, false, false, false, raw,
+                new InetSocketAddress("127.0.0.1", 53));
     }
 
 }

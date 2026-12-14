@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 public final class FormatsTest {
 
     @Test
-    public void formatsForThePages() {
+    public void formatsForThePagesTest() {
         assertEquals("87,124", Formats.count(87_124L));
         assertEquals("0%", Formats.share(0L, 0L));
         assertEquals("33%", Formats.share(1L, 3L));

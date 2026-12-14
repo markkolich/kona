@@ -30,13 +30,13 @@ import curacao.annotations.Component;
 import curacao.annotations.Injectable;
 import curacao.core.servlet.ServletContext;
 import curacao.jetty12.CuracaoJettyServer;
-import kona.exceptions.KonaException;
 import freemarker.cache.TemplateLookupContext;
 import freemarker.cache.TemplateLookupResult;
 import freemarker.cache.TemplateLookupStrategy;
 import freemarker.cache.URLTemplateLoader;
 import freemarker.core.HTMLOutputFormat;
 import freemarker.template.Configuration;
+import kona.exceptions.KonaException;
 import org.eclipse.jetty.util.resource.Resource;
 
 import java.io.IOException;

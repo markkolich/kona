@@ -29,6 +29,7 @@ package kona.components.dns;
 import com.google.common.collect.ImmutableList;
 import com.typesafe.config.ConfigFactory;
 import io.netty.handler.codec.dns.DnsResponse;
+import kona.FakeAnswers;
 import kona.FakeUpstream;
 import kona.TestDns;
 import kona.engine.dns.loop.NettyLoop;
@@ -57,6 +58,48 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public final class StateAcrossRestartsTest {
 
+    @Test
+    public void comesBackWithWhatItHadBeforeARestartTest(
+            @TempDir final Path dir) throws Exception {
+        final Path stateDir = dir.resolve("kona");
+        try (FakeUpstream upstream = new FakeUpstream()) {
+            upstream.setBehavior(q -> FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                    ImmutableList.of(FakeAnswers.ipv4(600, "192.0.2.80")), ImmutableList.of())));
+            final KonaDnsConfig config = config(stateDir, upstream);
+
+            final DnsServer before = new DnsServer(config);
+            try {
+                assertEquals(ImmutableList.of("192.0.2.80"), ask(before, 1, "foobar.example.com"));
+                assertEquals(Outcome.FORWARDED, newest(before).outcome());
+            } finally {
+                before.destroy();
+            }
+
+            assertTrue(Files.isRegularFile(stateDir.resolve(StateFile.FILE_NAME)), "saved when it stopped");
+
+            final DnsServer after = new DnsServer(config);
+            try {
+                // The question it forwarded before, answered from the cache it kept.
+                assertEquals(ImmutableList.of("192.0.2.80"), ask(after, 2, "foobar.example.com"));
+                assertEquals(1L, upstream.count("foobar.example.com"), "not asked again");
+                final QueryLog.QueryEvent newest = newest(after);
+                assertEquals(Outcome.CACHED, newest.outcome());
+                assertEquals(2L, newest.seq(), "the query log's numbers carry on");
+                // The charts and the client kept them too.
+                final long upstreamToday = after.call(() -> after.getRate().day(NettyLoop.now()).upstream()
+                        .stream()
+                        .mapToLong(Long::longValue)
+                        .sum());
+                assertEquals(1L, upstreamToday);
+                assertEquals(2L, after.call(() -> after.getClients().snapshot(NettyLoop.now(), "127.0.0.1")
+                        .orElseThrow()
+                        .queries()));
+            } finally {
+                after.destroy();
+            }
+        }
+    }
+
     private static KonaDnsConfig config(
             final Path stateDir,
             final FakeUpstream upstream) {
@@ -82,6 +125,7 @@ public final class StateAcrossRestartsTest {
             socket.send(new DatagramPacket(query, query.length, server));
             final DatagramPacket packet = new DatagramPacket(new byte[4096], 4096);
             socket.receive(packet);
+
             final DnsResponse response = TestDns.decode(Arrays.copyOf(packet.getData(), packet.getLength()));
             try {
                 return TestDns.answers(response);
@@ -95,44 +139,6 @@ public final class StateAcrossRestartsTest {
             final DnsServer dns) throws Exception {
         final List<QueryLog.QueryEvent> events = dns.call(() -> dns.getLog().all());
         return events.get(events.size() - 1);
-    }
-
-    @Test
-    public void comesBackWithWhatItHadBeforeARestart(
-            @TempDir final Path dir) throws Exception {
-        final Path stateDir = dir.resolve("kona");
-        try (FakeUpstream upstream = new FakeUpstream()) {
-            upstream.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                    ImmutableList.of(FakeUpstream.ipv4(600, "192.0.2.80")), ImmutableList.of())));
-            final KonaDnsConfig config = config(stateDir, upstream);
-
-            final DnsServer before = new DnsServer(config);
-            try {
-                assertEquals(ImmutableList.of("192.0.2.80"), ask(before, 1, "foobar.example.com"));
-                assertEquals(Outcome.FORWARDED, newest(before).outcome());
-            } finally {
-                before.destroy();
-            }
-            assertTrue(Files.isRegularFile(stateDir.resolve(StateFile.FILE_NAME)), "saved when it stopped");
-
-            final DnsServer after = new DnsServer(config);
-            try {
-                // The question it forwarded before, answered from the cache it kept.
-                assertEquals(ImmutableList.of("192.0.2.80"), ask(after, 2, "foobar.example.com"));
-                assertEquals(1L, upstream.count("foobar.example.com"), "not asked again");
-                final QueryLog.QueryEvent newest = newest(after);
-                assertEquals(Outcome.CACHED, newest.outcome());
-                assertEquals(2L, newest.seq(), "the query log's numbers carry on");
-                // The charts and the client kept them too.
-                final long upstreamToday = after.call(() -> after.getRate().day(NettyLoop.now()).upstream()
-                        .stream().mapToLong(Long::longValue).sum());
-                assertEquals(1L, upstreamToday);
-                assertEquals(2L, after.call(() -> after.getClients().snapshot(NettyLoop.now(), "127.0.0.1")
-                        .orElseThrow().queries()));
-            } finally {
-                after.destroy();
-            }
-        }
     }
 
 }

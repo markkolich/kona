@@ -34,9 +34,8 @@ import java.util.List;
 /**
  * An answer Kona makes itself, from the hosts file or its rules, for the front end to encode.
  *
- * @param rcode its response code
- * @param authoritative the AA bit: set for answers from the hosts file, as dnsmasq sets it
- * @param records its records, all for the question's name
+ * <p>{@code rcode}: its response code. {@code authoritative}: the AA bit: set for answers from the
+ * hosts file, as dnsmasq sets it. {@code records}: its records, all for the question's name.
  */
 public record Answer(
         int rcode,
@@ -46,10 +45,8 @@ public record Answer(
     /**
      * An A, AAAA or PTR record.
      *
-     * @param type its record type
-     * @param ttl its TTL in seconds
-     * @param address an A or AAAA record's address, else null
-     * @param target a PTR record's name, else null
+     * <p>{@code type}: its record type. {@code ttl}: its TTL in seconds. {@code address}: an A or
+     * AAAA record's address, else null. {@code target}: a PTR record's name, else null.
      */
     public record Record(
             int type,

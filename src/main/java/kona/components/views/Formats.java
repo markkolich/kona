@@ -66,9 +66,11 @@ public final class Formats {
         if (percent <= 0.0 || Double.isNaN(percent)) {
             return "0%";
         }
+
         if (percent < TRACE_PERCENT) {
             return "<0.1%";
         }
+
         return String.format(Locale.US, percent < ONE_DECIMAL_BELOW_PERCENT ? "%.1f%%" : "%.0f%%", percent);
     }
 
@@ -90,6 +92,7 @@ public final class Formats {
         if (micros < MICROS_PER_MILLI) {
             return Math.max(0L, micros) + " µs";
         }
+
         final double millis = micros / MICROS_PER_MILLI;
         return String.format(Locale.US, millis < ONE_DECIMAL_BELOW_MILLIS ? "%.1f ms" : "%.0f ms", millis);
     }
@@ -118,7 +121,7 @@ public final class Formats {
      * certificate must have, e.g. "192.0.2.53 over TLS (abc123.dns.nextdns.io)" (without the port
      * when it's 853).
      *
-     * @param tlsName the name, or null for plain DNS
+     * <p>{@code tlsName}: the name, or null for plain DNS.
      */
     /* package */ static String server(
             final InetSocketAddress address,
@@ -138,13 +141,6 @@ public final class Formats {
                 : address(address);
     }
 
-    private static String withoutPort(
-            final String full,
-            final String port) {
-        return full.endsWith(port) ? full.substring(0, full.length() - port.length()).replace("[", "")
-                .replace("]", "") : full;
-    }
-
     /* package */ static String duration(
             final Duration duration) {
         final long seconds = Math.max(0L, duration.getSeconds());
@@ -155,13 +151,23 @@ public final class Formats {
         if (days > 0) {
             return String.format(Locale.US, "%dd %02dh %02dm", days, hours, minutes);
         }
+
         if (hours > 0) {
             return String.format(Locale.US, "%dh %02dm", hours, minutes);
         }
+
         if (minutes > 0) {
             return String.format(Locale.US, "%dm %02ds", minutes, secs);
         }
+
         return secs + "s";
+    }
+
+    private static String withoutPort(
+            final String full,
+            final String port) {
+        return full.endsWith(port) ? full.substring(0, full.length() - port.length()).replace("[", "")
+                .replace("]", "") : full;
     }
 
 }

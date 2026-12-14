@@ -41,23 +41,19 @@ import java.util.List;
 public final class QueryLog {
 
     private final QueryEvent[] ring_;
-    private long next_ = 1L;
+    private long next_;
 
     /**
      * One query, and how it was answered.
      *
-     * @param seq its sequence number: one more than the query before
-     * @param time when it arrived
-     * @param client the client's address
-     * @param transport "UDP" or "TCP"
-     * @param name the name asked about, lower case
-     * @param type its record type's name, e.g. "AAAA"
-     * @param outcome how it was answered
-     * @param rcode the answer's response code's name, e.g. "NXDOMAIN"
-     * @param answers the answer's records, briefly: addresses, or "CNAME example.net", ...
-     * @param upstream the upstream server that answered, or null
-     * @param micros how long it took to answer, in microseconds
-     * @param detail why, for answers that aren't plain (blocked, refused, failed), or null
+     * <p>{@code seq}: its sequence number: one more than the query before. {@code time}: when it
+     * arrived. {@code client}: the client's address. {@code transport}: "UDP" or "TCP".
+     * {@code name}: the name asked about, lower case. {@code type}: its record type's name, e.g.
+     * "AAAA". {@code outcome}: how it was answered. {@code rcode}: the answer's response code's
+     * name, e.g. "NXDOMAIN". {@code answers}: the answer's records, briefly: addresses, or "CNAME
+     * example.net", . {@code upstream}: the upstream server that answered, or null. {@code micros}:
+     * how long it took to answer, in microseconds. {@code detail}: why, for answers that aren't
+     * plain (blocked, refused, failed), or null.
      */
     public record QueryEvent(
             long seq,
@@ -75,32 +71,45 @@ public final class QueryLog {
 
     }
 
+    /**
+     * A query to add, as {@link QueryEvent} has it but for the sequence number, which
+     * {@link #add} gives it.
+     */
+    public record Query(
+            Instant time,
+            String client,
+            String transport,
+            String name,
+            String type,
+            Outcome outcome,
+            String rcode,
+            List<String> answers,
+            String upstream,
+            long micros,
+            String detail) {
+
+    }
+
     public QueryLog(
             final int capacity) {
+        next_ = 1L;
+
         ring_ = new QueryEvent[Math.max(1, capacity)];
     }
 
     /**
-     * Adds an event, numbering it.
+     * Adds a query as the next event, numbering it.
      *
-     * @return the event as numbered
+     * <p>Returns the event as numbered.
      */
     public QueryEvent add(
-            final Instant time,
-            final String client,
-            final String transport,
-            final String name,
-            final String type,
-            final Outcome outcome,
-            final String rcode,
-            final List<String> answers,
-            final String upstream,
-            final long micros,
-            final String detail) {
-        final QueryEvent event = new QueryEvent(next_, time, client, transport, name, type, outcome, rcode,
-                ImmutableList.copyOf(answers), upstream, micros, detail);
+            final Query query) {
+        final QueryEvent event = new QueryEvent(next_, query.time(), query.client(), query.transport(), query.name(),
+                query.type(), query.outcome(), query.rcode(), ImmutableList.copyOf(query.answers()), query.upstream(),
+                query.micros(), query.detail());
         ring_[(int) (next_ % ring_.length)] = event;
         next_++;
+
         return event;
     }
 
@@ -141,6 +150,7 @@ public final class QueryLog {
                 events.add(event);
             }
         }
+
         return events.build();
     }
 

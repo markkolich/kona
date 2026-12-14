@@ -111,6 +111,7 @@ public final class ViteManifest {
         // The dev server serves modules under the same base path the production bundles live at.
         final String base = devServer_ + contextPath_ + "/" + APP_DIR;
         LOG.info("Serving the front end from the Vite dev server at: {}", base);
+
         return new ViteAssets(ImmutableList.of(base + "@vite/client", base + ENTRY), ImmutableList.of(),
                 ImmutableList.of(), true, null);
     }
@@ -125,6 +126,7 @@ public final class ViteManifest {
                 LOG.warn("Vite manifest not found under {}; the front end has not been built.", baseResource);
                 return notBuilt();
             }
+
             try (InputStream is = manifestResource.newInputStream()) {
                 manifest = objectMapper.readTree(is);
             }
@@ -165,6 +167,7 @@ public final class ViteManifest {
         for (final JsonNode css : chunk.path("css")) {
             styles.add(css.asText());
         }
+
         for (final JsonNode imported : chunk.path("imports")) {
             final String key = imported.asText();
             if (visited.add(key)) {

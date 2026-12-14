@@ -41,6 +41,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.TestInstance;
 
+import javax.annotation.Nullable;
 import javax.net.ssl.SSLContext;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -106,6 +107,7 @@ public abstract class AbstractEndToEndTest {
      * With a context, the fake upstream servers speak DNS over TLS with it; null (the default) for
      * plain DNS.
      */
+    @Nullable
     protected SSLContext upstreamTls() throws Exception {
         return null;
     }
@@ -124,6 +126,7 @@ public abstract class AbstractEndToEndTest {
         for (int i = 0; i < upstreams(); i++) {
             upstreams.add(new FakeUpstream(tls));
         }
+
         upstreams_ = upstreams.build();
         upstream_ = upstreams_.get(0);
 
@@ -136,6 +139,7 @@ public abstract class AbstractEndToEndTest {
             // Typesafe Config reads keys numbered from 0 as a list.
             systemProperties_.put("kona.upstream.servers." + i, upstreams_.get(i).address());
         }
+
         systemProperties_.forEach(System::setProperty);
         System.setProperty("config.resource", configResource_);
         ConfigFactory.invalidateCaches();
@@ -161,21 +165,18 @@ public abstract class AbstractEndToEndTest {
         if (server_ != null) {
             server_.stop();
         }
+
         for (final FakeUpstream upstream : upstreams_) {
             upstream.close();
         }
+
         Files.deleteIfExists(hostsFile_);
         System.clearProperty("config.resource");
         if (systemProperties_ != null) {
             systemProperties_.keySet().forEach(System::clearProperty);
         }
-        ConfigFactory.invalidateCaches();
-    }
 
-    private static InetSocketAddress toAddress(
-            final String address) {
-        final HostAndPort hostAndPort = HostAndPort.fromString(address);
-        return new InetSocketAddress(hostAndPort.getHost(), hostAndPort.getPort());
+        ConfigFactory.invalidateCaches();
     }
 
     // DNS
@@ -192,6 +193,7 @@ public abstract class AbstractEndToEndTest {
             socket.receive(packet);
             final byte[] answer = new byte[packet.getLength()];
             System.arraycopy(packet.getData(), 0, answer, 0, answer.length);
+
             return answer;
         }
     }
@@ -233,6 +235,7 @@ public abstract class AbstractEndToEndTest {
             final DataInputStream in = new DataInputStream(socket.getInputStream());
             final byte[] answer = new byte[in.readUnsignedShort()];
             in.readFully(answer);
+
             return answer;
         }
     }
@@ -286,6 +289,7 @@ public abstract class AbstractEndToEndTest {
             final String path) throws Exception {
         final HttpResponse<String> response = get(path);
         assertEquals(200, response.statusCode(), response.body());
+
         return MAPPER.readTree(response.body());
     }
 
@@ -295,6 +299,12 @@ public abstract class AbstractEndToEndTest {
     protected JsonNode lastQuery() throws Exception {
         final JsonNode queries = getJson("/queries?limit=1").path("queries");
         return queries.get(queries.size() - 1);
+    }
+
+    private static InetSocketAddress toAddress(
+            final String address) {
+        final HostAndPort hostAndPort = HostAndPort.fromString(address);
+        return new InetSocketAddress(hostAndPort.getHost(), hostAndPort.getPort());
     }
 
 }

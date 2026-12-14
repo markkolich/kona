@@ -80,9 +80,9 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void answersSeveralQueriesOnOneConnectionAsEachIsReady() throws Exception {
-        upstream_.setBehavior(q -> FakeUpstream.Reply.later(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.80")), ImmutableList.of()), 300L));
+    public void answersSeveralQueriesOnOneConnectionAsEachIsReadyTest() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.later(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.80")), ImmutableList.of()), 300L));
         try (Socket socket = connect()) {
             // All three written before reading any answer: the first goes upstream, which takes a
             // while, and the other two are in the hosts file.
@@ -100,17 +100,19 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
                     response.release();
                 }
             }
+
             assertEquals(ImmutableList.of(81, 82, 80), ids, "the hosts file's answers before upstream's");
             assertEquals(ImmutableList.of(ImmutableList.of("192.168.77.11"), ImmutableList.of("192.168.77.10"),
                     ImmutableList.of("192.0.2.80")), answers);
             // And the connection is still good for more.
             assertEquals(ImmutableList.of("192.168.77.11"), ask(socket, 83, "laptop.home.foobar"));
         }
+
         assertEquals(1L, upstream_.count("slow.example.com"));
     }
 
     @Test
-    public void closesConnectionsThatGoQuiet() throws Exception {
+    public void closesConnectionsThatGoQuietTest() throws Exception {
         try (Socket silent = connect(); Socket busy = connect()) {
             // The busy connection asks something every 700 ms for longer than the idle timeout,
             // so it stays open; the silent one, which never asks anything, is closed meanwhile.
@@ -120,6 +122,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
                 lastAnswer = System.nanoTime();
                 Thread.sleep(700L);
             }
+
             assertTrue(isClosed(silent), "silent for longer than the idle timeout");
             // Then the busy one goes quiet too, and is closed after the idle timeout.
             assertTrue(isClosed(busy));
@@ -129,7 +132,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void stopsReadingAClientThatDoesntReadItsAnswers() throws Exception {
+    public void stopsReadingAClientThatDoesntReadItsAnswersTest() throws Exception {
         // Queries for a name in the hosts file as fast as they go, and not one answer read. Kona
         // answers each, but past its high water mark of unread answers reads none of the rest, so
         // the writes soon stall (where answers piling up in memory would let them run on), and with
@@ -142,6 +145,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
             queries[i * framed + 1] = (byte) query.length;
             System.arraycopy(query, 0, queries, i * framed + 2, query.length);
         }
+
         final AtomicLong written = new AtomicLong();
         try (Socket socket = connect()) {
             final Thread writer = new Thread(() -> {
@@ -160,6 +164,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
             assertFalse(writer.isAlive(), "still writing after " + written.get() + " bytes: never closed");
             assertTrue(written.get() < FLOOD_BYTES, "read all " + written.get() + " bytes of queries");
         }
+
         // Everyone else is answered all the while.
         try (Socket other = connect()) {
             assertEquals(ImmutableList.of("192.168.77.11"), ask(other, 121, "laptop.home.foobar"));
@@ -167,7 +172,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void refusesConnectionsPastTheLimit() throws Exception {
+    public void refusesConnectionsPastTheLimitTest() throws Exception {
         awaitOpenConnections(0);
         final long refusedBefore = connections()[1];
         // MAX_CONNECTIONS of them.
@@ -177,9 +182,11 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
                 // Answered, so the server has counted it.
                 assertEquals(ImmutableList.of("192.168.77.10"), ask(sockets.get(i), 100 + i, "foobar.home.foobar"));
             }
+
             try (Socket extra = connect()) {
                 assertTrue(isClosed(extra), "one past the limit");
             }
+
             assertEquals(MAX_CONNECTIONS, connections()[0]);
             assertEquals(refusedBefore + 1L, connections()[1]);
             // The others are unaffected, and closing one makes room for another.
@@ -191,6 +198,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
                 assertEquals(ImmutableList.of("192.168.77.10"), ask(another, 111, "foobar.home.foobar"));
                 assertFalse(isClosedWithin(another));
             }
+
             assertEquals(refusedBefore + 1L, connections()[1]);
         }
     }
@@ -198,6 +206,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
     private Socket connect() throws IOException {
         final Socket socket = new Socket(dnsTcp_.getAddress(), dnsTcp_.getPort());
         socket.setSoTimeout(READ_TIMEOUT_MILLIS);
+
         return socket;
     }
 
@@ -218,6 +227,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
         final DataInputStream in = new DataInputStream(socket.getInputStream());
         final byte[] answer = new byte[in.readUnsignedShort()];
         in.readFully(answer);
+
         return TestDns.decode(answer);
     }
 
@@ -264,6 +274,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
                 return new long[] {Long.parseLong(words[0]), Long.parseLong(words[2])};
             }
         }
+
         throw new AssertionError("no TCP connections row on the diagnostics page");
     }
 
@@ -277,6 +288,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
             if (System.nanoTime() > deadline) {
                 fail("still " + connections()[0] + " TCP connections open, not " + open);
             }
+
             Thread.sleep(20L);
         }
     }

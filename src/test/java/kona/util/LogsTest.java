@@ -37,7 +37,7 @@ public final class LogsTest {
      * able to start a forged log line.
      */
     @Test
-    public void replacesControlCharacters() {
+    public void replacesControlCharactersTest() {
         assertEquals("alice?2026-11-26 INFO forged", Logs.safe("alice\n2026-11-26 INFO forged"));
         assertEquals("a?b?c", Logs.safe("a\rb\u0007c"));
         assertEquals("bob@example.com", Logs.safe("bob@example.com"));
@@ -45,7 +45,7 @@ public final class LogsTest {
     }
 
     @Test
-    public void truncatesLongValues() {
+    public void truncatesLongValuesTest() {
         final String safe = Logs.safe("x".repeat(500));
 
         assertEquals(65, safe.length());

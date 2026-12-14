@@ -57,33 +57,8 @@ public final class StateFileTest {
 
     private static final Instant SAVED = Instant.parse("2026-11-29T23:00:00Z");
 
-    private static StateFile.Snapshot snapshot() {
-        final RateMeter meter = new RateMeter(0L);
-        meter.add(1_000L, Outcome.FORWARDED);
-        meter.upstreamLatency(1_000L, 30_000L);
-        meter.answered(1_000L, true);
-        meter.answered(1_000L, false);
-        meter.add(1_000L, Outcome.HOSTS);
-        final UpstreamMeter upstreams = new UpstreamMeter(ImmutableList.of(new InetSocketAddress("192.0.2.53", 853)),
-                0L);
-        upstreams.answered(0, 1_000L, 21_000L);
-        upstreams.failed(0, 1_000L);
-        final ClientHistory clients = new ClientHistory();
-        clients.add(1_000L, SAVED, "192.168.77.11", Outcome.BLOCKED);
-        final QueryLog log = new QueryLog(10);
-        log.add(SAVED, "192.168.77.11", "UDP", "foobar.example.com", "A", Outcome.FORWARDED, "NOERROR",
-                ImmutableList.of("192.0.2.1", "CNAME foobar.example.net"), "192.0.2.53", 31_000L, null);
-        log.add(SAVED, "192.168.77.11", "TCP", "ads.example.com", "AAAA", Outcome.BLOCKED, null,
-                ImmutableList.of(), null, 200L, "in the hosts file as 0.0.0.0");
-        final ResponseCache.Saved answer = new ResponseCache.Saved(
-                new ResponseCache.Key("foobar.example.com", 1, 1, false, false), new byte[] {1, 2, 3}, 5_000L,
-                295_000L);
-        return new StateFile.Snapshot(SAVED, ImmutableList.of(answer), meter.day(1_000L), upstreams.day(1_000L),
-                clients.snapshots(1_000L), log.all());
-    }
-
     @Test
-    public void readsBackWhatItWrote(
+    public void readsBackWhatItWroteTest(
             @TempDir final Path dir) throws Exception {
         final StateFile.Snapshot written = snapshot();
         final Path state = dir.resolve("kona");
@@ -106,7 +81,7 @@ public final class StateFileTest {
     }
 
     @Test
-    public void readsAFileSavedBeforeUpstreamsAndTheCacheAndHostsSharesWereKept(
+    public void readsAFileSavedBeforeUpstreamsAndTheCacheAndHostsSharesWereKeptTest(
             @TempDir final Path dir) throws Exception {
         StateFile.write(dir, snapshot());
         final Path file = dir.resolve(StateFile.FILE_NAME);
@@ -116,6 +91,7 @@ public final class StateFileTest {
         json.remove("upstreams");
         ((ObjectNode) json.get("day")).remove(ImmutableList.of("fromCache", "fromUpstream", "fromHosts"));
         ((ObjectNode) ((ArrayNode) json.get("cache")).get(0)).put("edns", true);
+
         Files.writeString(file, mapper.writeValueAsString(json));
 
         final StateFile.Snapshot read = StateFile.read(dir).orElseThrow();
@@ -127,7 +103,7 @@ public final class StateFileTest {
     }
 
     @Test
-    public void keepsWhatTheHouseAskedToItself(
+    public void keepsWhatTheHouseAskedToItselfTest(
             @TempDir final Path dir) throws Exception {
         final Path state = dir.resolve("kona");
         StateFile.write(state, snapshot());
@@ -136,6 +112,7 @@ public final class StateFileTest {
             assertEquals("rw-------", PosixFilePermissions.toString(
                     Files.getPosixFilePermissions(state.resolve(StateFile.FILE_NAME))));
         }
+
         // Saved again over the last one, with no temporary file left behind.
         StateFile.write(state, snapshot());
         try (var files = Files.list(state)) {
@@ -144,14 +121,14 @@ public final class StateFileTest {
     }
 
     @Test
-    public void findsNothingWhereNothingWasSaved(
+    public void findsNothingWhereNothingWasSavedTest(
             @TempDir final Path dir) throws Exception {
         assertFalse(StateFile.read(dir).isPresent());
         assertFalse(StateFile.read(dir.resolve("missing")).isPresent());
     }
 
     @Test
-    public void refusesAFileItDidntWriteOrOfAnotherVersion(
+    public void refusesAFileItDidntWriteOrOfAnotherVersionTest(
             @TempDir final Path dir) throws Exception {
         final Path file = dir.resolve(StateFile.FILE_NAME);
         Files.writeString(file, "foobar");
@@ -172,7 +149,7 @@ public final class StateFileTest {
     }
 
     @Test
-    public void writesJsonToReadWithCatOrJq(
+    public void writesJsonToReadWithCatOrJqTest(
             @TempDir final Path dir) throws Exception {
         StateFile.write(dir, snapshot());
         final String json = Files.readString(dir.resolve(StateFile.FILE_NAME));
@@ -182,6 +159,33 @@ public final class StateFileTest {
         assertTrue(json.contains("\"typeName\" : \"A\""));
         assertTrue(json.contains("\"outcome\" : \"BLOCKED\""));
         assertFalse(json.contains("\"rcode\" : null"), "nulls left out");
+    }
+
+    private static StateFile.Snapshot snapshot() {
+        final RateMeter meter = new RateMeter(0L);
+        meter.add(1_000L, Outcome.FORWARDED);
+        meter.upstreamLatency(1_000L, 30_000L);
+        meter.answered(1_000L, true);
+        meter.answered(1_000L, false);
+        meter.add(1_000L, Outcome.HOSTS);
+        final UpstreamMeter upstreams = new UpstreamMeter(ImmutableList.of(new InetSocketAddress("192.0.2.53", 853)),
+                0L);
+        upstreams.answered(0, 1_000L, 21_000L);
+        upstreams.failed(0, 1_000L);
+        final ClientHistory clients = new ClientHistory();
+
+        clients.add(1_000L, SAVED, "192.168.77.11", Outcome.BLOCKED);
+        final QueryLog log = new QueryLog(10);
+        log.add(new QueryLog.Query(SAVED, "192.168.77.11", "UDP", "foobar.example.com", "A", Outcome.FORWARDED,
+                "NOERROR", ImmutableList.of("192.0.2.1", "CNAME foobar.example.net"), "192.0.2.53", 31_000L, null));
+        log.add(new QueryLog.Query(SAVED, "192.168.77.11", "TCP", "ads.example.com", "AAAA", Outcome.BLOCKED, null,
+                ImmutableList.of(), null, 200L, "in the hosts file as 0.0.0.0"));
+        final ResponseCache.Saved answer = new ResponseCache.Saved(
+                new ResponseCache.Key("foobar.example.com", 1, 1, false, false), new byte[] {1, 2, 3}, 5_000L,
+                295_000L);
+
+        return new StateFile.Snapshot(SAVED, ImmutableList.of(answer), meter.day(1_000L), upstreams.day(1_000L),
+                clients.snapshots(1_000L), log.all());
     }
 
 }

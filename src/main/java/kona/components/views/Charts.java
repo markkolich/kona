@@ -104,6 +104,7 @@ import java.util.Locale;
         for (int i = 0; i < chart.points(); i++) {
             peak = Math.max(peak, Math.max(here[i], Math.max(upstream[i], blocked[i])));
         }
+
         final long totalHere = sum(hereBuckets);
         final long totalUpstream = sum(upstreamBuckets);
         final long totalBlocked = sum(blockedBuckets);
@@ -111,6 +112,7 @@ import java.util.Locale;
         for (int i = 0; i < hereBuckets.size(); i++) {
             busiest = Math.max(busiest, hereBuckets.get(i) + upstreamBuckets.get(i) + blockedBuckets.get(i));
         }
+
         final String bucket = hereBuckets.size() > chart.points() ? "minute" : "quarter hour";
         final long[] latency = upstreamMicros == null ? new long[0] : medianPerPoint(upstreamMicros, chart.points());
         final long typical = upstreamMicros == null ? NONE : median(upstreamMicros);
@@ -119,6 +121,7 @@ import java.util.Locale;
                 + Formats.count(totalUpstream) + " by upstream, " + Formats.count(totalBlocked) + " blocked"
                 + (busiest > 0 ? "; busiest " + bucket + " " + Formats.count(busiest) + " queries" : "")
                 + (typical == NONE ? "" : "; upstream typically answered in " + typicalLatency);
+
         return new View.Day(points(here, peak, chart), points(upstream, peak, chart), points(blocked, peak, chart),
                 latencyLine(latency, chart), Formats.count(totalHere), Formats.count(totalUpstream),
                 Formats.count(totalBlocked), typicalLatency, summary, chart);
@@ -143,12 +146,14 @@ import java.util.Locale;
             cacheShares[i] = total == 0 ? NONE : cached[i] * PER_MILLE / total;
             hostsShares[i] = total == 0 ? NONE : hosts[i] * PER_MILLE / total;
         }
+
         final Shares whole = shares(day, 0);
         final Shares hour = shares(day, Math.max(0, day.fromCache().size() - HOUR_MINUTES));
         final String summary = whole.total() == 0 ? "Last 24 hours: nothing answered from here or upstream yet"
                 : "Last 24 hours: of " + Formats.count(whole.total()) + " queries answered, " + whole.cache()
                 + " from the cache and " + whole.hosts() + " from the hosts file; in the last hour, "
                 + hour.cache() + " and " + hour.hosts();
+
         return new View.CacheDay(whole.cache(), hour.cache(), whole.hosts(), hour.hosts(),
                 line(cacheShares, PER_MILLE, chart), line(hostsShares, PER_MILLE, chart), summary, chart);
     }
@@ -164,24 +169,11 @@ import java.util.Locale;
 
     }
 
-    private static Shares shares(
-            final RateMeter.Day day,
-            final int from) {
-        final long cached = sum(day.fromCache().subList(Math.min(from, day.fromCache().size()),
-                day.fromCache().size()));
-        final long hosts = sum(day.fromHosts().subList(Math.min(from, day.fromHosts().size()),
-                day.fromHosts().size()));
-        final long total = cached + hosts + sum(day.fromUpstream().subList(Math.min(from, day.fromUpstream().size()),
-                day.fromUpstream().size()));
-        return new Shares(total, total == 0 ? "–" : Formats.share(cached, total),
-                total == 0 ? "–" : Formats.share(hosts, total));
-    }
-
     /**
      * The overview's chart of each upstream server's median response time, all on one scale, with
      * a dot at the foot for each point it failed questions in.
      *
-     * @param servers what each server is called on the page, in {@code days}' order
+     * <p>{@code servers}: what each server is called on the page, in {@code days}' order.
      */
     /* package */ static View.UpstreamsDay upstreamsDay(
             final List<UpstreamMeter.Day> days,
@@ -202,12 +194,15 @@ import java.util.Locale;
             final String server = i < servers.size() ? servers.get(i) : day.server();
             final String typicalLatency = typical == NONE ? "–" : Formats.latency(typical);
             summary.append(i == 0 ? ": " : "; ").append(server).append(' ').append(typicalLatency).append(", ")
-                    .append(Formats.count(failed)).append(" of ").append(Formats.count(answered + failed))
+                    .append(Formats.count(failed))
+                    .append(" of ")
+                    .append(Formats.count(answered + failed))
                     .append(" questions failed");
             lines.add(new View.UpstreamDay(server, "server-" + i % SERVER_CLASSES, typicalLatency,
                     Formats.count(answered), Formats.count(failed), line(medians.get(i), scale, chart),
                     footDots(downsample(day.failed(), chart.points()), chart)));
         }
+
         return new View.UpstreamsDay(lines.build(), highest == NONE ? "" : Formats.latency(Math.round(scale)),
                 summary.toString(), chart);
     }
@@ -223,7 +218,22 @@ import java.util.Locale;
         for (int i = 0; i < minutes.size(); i++) {
             points[Math.min(count - 1, i / perPoint)] += minutes.get(i);
         }
+
         return points;
+    }
+
+    private static Shares shares(
+            final RateMeter.Day day,
+            final int from) {
+        final long cached = sum(day.fromCache().subList(Math.min(from, day.fromCache().size()),
+                day.fromCache().size()));
+        final long hosts = sum(day.fromHosts().subList(Math.min(from, day.fromHosts().size()),
+                day.fromHosts().size()));
+        final long total = cached + hosts + sum(day.fromUpstream().subList(Math.min(from, day.fromUpstream().size()),
+                day.fromUpstream().size()));
+
+        return new Shares(total, total == 0 ? "–" : Formats.share(cached, total),
+                total == 0 ? "–" : Formats.share(hosts, total));
     }
 
     /**
@@ -239,6 +249,7 @@ import java.util.Locale;
             final int to = point == points - 1 ? buckets.size() : Math.min(buckets.size(), from + perPoint);
             medians[point] = median(buckets.subList(Math.min(from, to), to));
         }
+
         return medians;
     }
 
@@ -261,6 +272,7 @@ import java.util.Locale;
         if (highest == NONE) {
             return "";
         }
+
         return line(medians, Math.max(1L, highest) * LATENCY_HEADROOM, chart);
     }
 
@@ -278,10 +290,12 @@ import java.util.Locale;
                 if (!sb.isEmpty()) {
                     sb.append(' ');
                 }
+
                 // A zero-length segment, which the round line cap draws as a dot.
                 sb.append('M').append(xy).append(" L").append(xy);
             }
         }
+
         return sb.toString();
     }
 
@@ -302,15 +316,18 @@ import java.util.Locale;
                 drawing = false;
                 continue;
             }
+
             final double y = 1.0 + height - values[i] * height / scale;
             final String xy = String.format(Locale.US, "%.1f,%.1f", i * step, y);
             if (!sb.isEmpty()) {
                 sb.append(' ');
             }
+
             // A point on its own is a zero-length segment, which the round line cap draws as a dot.
             sb.append(drawing ? "L" : "M").append(xy).append(drawing ? "" : " L" + xy);
             drawing = true;
         }
+
         return sb.toString();
     }
 
@@ -332,8 +349,10 @@ import java.util.Locale;
             if (i > 0) {
                 sb.append(' ');
             }
+
             sb.append(String.format(Locale.US, "%.1f,%.1f", i * step, y));
         }
+
         return sb.toString();
     }
 

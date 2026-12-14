@@ -121,6 +121,7 @@ public final class Application {
         // Resolve the whole path within the context ("/static/robots.txt"), not only the part after
         // "/static", which would look for every file one directory too high.
         staticFiles.setInitParameter(STATIC_SERVLET_PATH_INFO_ONLY, Boolean.FALSE.toString());
+
         return staticFiles;
     }
 

@@ -27,11 +27,10 @@
 package kona.engine.metrics;
 
 import com.google.common.collect.ImmutableList;
+import kona.util.LruMap;
 
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -52,24 +51,19 @@ public final class ClientHistory {
 
     public static final int MAX_CLIENTS = 512;
 
-    private static final float LOAD_FACTOR = 0.75f;
     private static final int SERIES = Outcome.Series.values().length;
 
-    private final Map<String, Client> clients_;
+    private final LruMap<String, Client> clients_;
 
     /**
      * One client, as the pages read it.
      *
-     * @param client its address
-     * @param firstSeen when it first asked anything since Kona started
-     * @param lastSeen when it last asked
-     * @param here queries answered here since Kona started
-     * @param upstream queries answered by upstream
-     * @param blocked queries blocked
-     * @param hereQuarters queries answered here each quarter hour of the last 24 hours, oldest first,
-     *     the quarter under way last
-     * @param upstreamQuarters the same, answered by upstream
-     * @param blockedQuarters the same, blocked
+     * <p>{@code client}: its address. {@code firstSeen}: when it first asked anything since Kona
+     * started. {@code lastSeen}: when it last asked. {@code here}: queries answered here since Kona
+     * started. {@code upstream}: queries answered by upstream. {@code blocked}: queries blocked.
+     * {@code hereQuarters}: queries answered here each quarter hour of the last 24 hours, oldest
+     * first, the quarter under way last. {@code upstreamQuarters}: the same, answered by upstream.
+     * {@code blockedQuarters}: the same, blocked.
      */
     public record Snapshot(
             String client,
@@ -99,8 +93,8 @@ public final class ClientHistory {
 
     private static final class Client {
 
-        private final long[][] quarters_ = new long[SERIES][QUARTERS];
-        private final long[] totals_ = new long[SERIES];
+        private final long[][] quarters_;
+        private final long[] totals_;
         private final Instant firstSeen_;
 
         private Instant lastSeen_;
@@ -109,6 +103,9 @@ public final class ClientHistory {
         private Client(
                 final long now,
                 final Instant at) {
+            quarters_ = new long[SERIES][QUARTERS];
+            totals_ = new long[SERIES];
+
             quarter_ = Math.floorDiv(now, QUARTER_MILLIS);
             firstSeen_ = at;
             lastSeen_ = at;
@@ -120,12 +117,14 @@ public final class ClientHistory {
             if (quarter <= quarter_) {
                 return;
             }
+
             final long skipped = Math.min(quarter - quarter_, QUARTERS);
             for (long q = quarter - skipped + 1; q <= quarter; q++) {
                 for (final long[] series : quarters_) {
                     series[slot(q)] = 0L;
                 }
             }
+
             quarter_ = quarter;
         }
 
@@ -145,20 +144,15 @@ public final class ClientHistory {
             for (long q = quarter_ - QUARTERS + 1; q <= quarter_; q++) {
                 quarters.add(quarters_[series.ordinal()][slot(q)]);
             }
+
             return quarters.build();
         }
 
     }
 
     public ClientHistory() {
-        // Access order: the eldest entry is the client heard from longest ago.
-        clients_ = new LinkedHashMap<>(16, LOAD_FACTOR, true) {
-            @Override
-            protected boolean removeEldestEntry(
-                    final Map.Entry<String, Client> eldest) {
-                return size() > MAX_CLIENTS;
-            }
-        };
+        // The least recently used entry is the client heard from longest ago.
+        clients_ = new LruMap<>(MAX_CLIENTS);
     }
 
     /**
@@ -174,6 +168,7 @@ public final class ClientHistory {
         final int series = outcome.getSeries().ordinal();
         entry.quarters_[series][slot(entry.quarter_)]++;
         entry.totals_[series]++;
+
         entry.lastSeen_ = at;
     }
 
@@ -182,7 +177,7 @@ public final class ClientHistory {
      */
     public List<Snapshot> snapshots(
             final long now) {
-        // Iterating an access-ordered map doesn't reorder it; get() would.
+        // Iterating doesn't reorder the clients; get() would.
         return clients_.entrySet().stream()
                 .map(e -> e.getValue().snapshot(e.getKey(), now))
                 .collect(ImmutableList.toImmutableList());
@@ -215,6 +210,7 @@ public final class ClientHistory {
                     || saved.blockedQuarters().size() != QUARTERS) {
                 continue;
             }
+
             final Client client = new Client(now, saved.firstSeen());
             client.lastSeen_ = saved.lastSeen();
             client.totals_[Outcome.Series.HERE.ordinal()] = saved.here();
@@ -225,10 +221,12 @@ public final class ClientHistory {
                 if (quarter <= client.quarter_ - QUARTERS || quarter > client.quarter_) {
                     continue;
                 }
+
                 client.quarters_[Outcome.Series.HERE.ordinal()][slot(quarter)] += saved.hereQuarters().get(i);
                 client.quarters_[Outcome.Series.UPSTREAM.ordinal()][slot(quarter)] += saved.upstreamQuarters().get(i);
                 client.quarters_[Outcome.Series.BLOCKED.ordinal()][slot(quarter)] += saved.blockedQuarters().get(i);
             }
+
             clients_.put(saved.client(), client);
         }
     }

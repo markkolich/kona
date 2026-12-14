@@ -40,7 +40,7 @@ public final class ClientHistoryTest {
     private static final Instant LATER = Instant.parse("2026-11-29T20:20:00Z");
 
     @Test
-    public void countsEachClientsQuartersBySeries() {
+    public void countsEachClientsQuartersBySeriesTest() {
         final ClientHistory history = new ClientHistory();
         history.add(1_000L, FIRST, "192.168.77.11", Outcome.HOSTS);
         history.add(2_000L, FIRST, "192.168.77.11", Outcome.FORWARDED);
@@ -63,7 +63,7 @@ public final class ClientHistoryTest {
     }
 
     @Test
-    public void forgetsQuartersOlderThanADayButNotTheTotals() {
+    public void forgetsQuartersOlderThanADayButNotTheTotalsTest() {
         final ClientHistory history = new ClientHistory();
         history.add(0L, FIRST, "192.168.77.11", Outcome.FORWARDED);
         final long dayLater = ClientHistory.QUARTERS * ClientHistory.QUARTER_MILLIS;
@@ -73,7 +73,7 @@ public final class ClientHistoryTest {
     }
 
     @Test
-    public void keepsTheClientsHeardFromMostRecently() {
+    public void keepsTheClientsHeardFromMostRecentlyTest() {
         final ClientHistory history = new ClientHistory();
         for (int i = 0; i <= ClientHistory.MAX_CLIENTS; i++) {
             history.add(i, FIRST, "10.0." + (i / 256) + "." + (i % 256), Outcome.HOSTS);
@@ -82,13 +82,14 @@ public final class ClientHistoryTest {
                 history.add(i, FIRST, "10.0.0.0", Outcome.HOSTS);
             }
         }
+
         assertEquals(ClientHistory.MAX_CLIENTS, history.size());
         assertTrue(history.snapshot(0L, "10.0.0.0").isPresent());
         assertFalse(history.snapshot(0L, "10.0.0.1").isPresent(), "the one heard from longest ago");
     }
 
     @Test
-    public void restoresClientsMovedOnByTheQuartersDown() {
+    public void restoresClientsMovedOnByTheQuartersDownTest() {
         final ClientHistory before = new ClientHistory();
         before.add(1_000L, FIRST, "192.168.77.11", Outcome.BLOCKED);
         before.add(2_000L, LATER, "192.168.77.11", Outcome.CACHED);

@@ -35,6 +35,7 @@ import com.google.common.collect.Maps;
 import com.google.common.net.InetAddresses;
 import kona.engine.net.Cidr;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
@@ -101,12 +102,10 @@ public final class EtcHosts {
     /**
      * What was read.
      *
-     * @param source where from, e.g. "/etc/hosts"
-     * @param lines lines in the file
-     * @param names distinct names
-     * @param blockedNames names that only point at 0.0.0.0 or ::
-     * @param skippedLines lines with an address that isn't one, or no names
-     * @param skippedNames names that aren't host names
+     * <p>{@code source}: where from, e.g. "/etc/hosts". {@code lines}: lines in the file.
+     * {@code names}: distinct names. {@code blockedNames}: names that only point at 0.0.0.0 or ::.
+     * {@code skippedLines}: lines with an address that isn't one, or no names.
+     * {@code skippedNames}: names that aren't host names.
      */
     public record Stats(
             String source,
@@ -154,24 +153,29 @@ public final class EtcHosts {
             if (fields.isEmpty()) {
                 continue;
             }
+
             final InetAddress address = address(fields.get(0));
             if (address == null || fields.size() < 2) {
                 skippedLines++;
                 continue;
             }
+
             for (final String field : fields.subList(1, fields.size())) {
                 final String name = name(field);
                 if (name == null) {
                     skippedNames++;
                     continue;
                 }
+
                 final List<InetAddress> addresses = names.computeIfAbsent(name, n -> Lists.newArrayListWithCapacity(1));
                 if (!addresses.contains(address)) {
                     addresses.add(address);
                 }
+
                 reverse.putIfAbsent(address, name);
             }
         }
+
         if (content.endsWith("\n")) {
             // The newline ends the last line rather than starting another.
             lines--;
@@ -189,8 +193,10 @@ public final class EtcHosts {
             if (entry.isBlocked()) {
                 blocked++;
             }
+
             entries.put(name.getKey(), entry);
         }
+
         return new EtcHosts(entries.build(), ImmutableMap.copyOf(reverse),
                 new Stats(source, lines, names.size(), blocked, skippedLines, skippedNames));
     }
@@ -227,11 +233,13 @@ public final class EtcHosts {
      * An IPv4 or IPv6 literal; null for anything else, including IPv6 with a zone ("fe80::1%lo0"),
      * which means nothing to another host.
      */
+    @Nullable
     private static InetAddress address(
             final String field) {
         if (field.indexOf('%') >= 0 || !InetAddresses.isInetAddress(field)) {
             return null;
         }
+
         return InetAddresses.forString(field);
     }
 
@@ -239,15 +247,18 @@ public final class EtcHosts {
      * A host name, lower case and without the trailing dot: letters, digits, hyphens and
      * underscores (blocklists have those) in labels of 1 to 63; null for anything else.
      */
+    @Nullable
     private static String name(
             final String field) {
         String name = field.toLowerCase(Locale.ROOT);
         if (name.endsWith(".")) {
             name = name.substring(0, name.length() - 1);
         }
+
         if (name.isEmpty() || name.length() > MAX_NAME_LENGTH || !NAME_CHARS.matchesAllOf(name)) {
             return null;
         }
+
         int labelStart = 0;
         for (int i = 0; i <= name.length(); i++) {
             if (i == name.length() || name.charAt(i) == '.') {
@@ -255,9 +266,11 @@ public final class EtcHosts {
                 if (length == 0 || length > MAX_LABEL_LENGTH) {
                     return null;
                 }
+
                 labelStart = i + 1;
             }
         }
+
         return name;
     }
 

@@ -67,15 +67,15 @@ public final class RateMeter {
     private static final int SECONDS = 64;
     private static final int MINUTE = 60;
 
-    private final long[][] counts_ = new long[Outcome.Series.values().length][SECONDS];
+    private final long[][] counts_;
 
     /**
      * The absolute second ({@code now / 1000}) still being counted.
      */
-    private final long[][] minutes_ = new long[Outcome.Series.values().length][DAY_MINUTES];
-    private final long[] fromCache_ = new long[DAY_MINUTES];
-    private final long[] fromUpstream_ = new long[DAY_MINUTES];
-    private final long[] fromHosts_ = new long[DAY_MINUTES];
+    private final long[][] minutes_;
+    private final long[] fromCache_;
+    private final long[] fromUpstream_;
+    private final long[] fromHosts_;
     private final MinuteMedians upstreamMicros_;
 
     private long second_;
@@ -84,11 +84,10 @@ public final class RateMeter {
     /**
      * Each of the last {@link #LIVE_SECONDS} complete seconds, oldest first, in queries.
      *
-     * @param second the newest one's number, which goes up by one every second: how far the chart
-     *     has moved since the last time
-     * @param here answered from the hosts file or the cache, or not found locally
-     * @param upstream answered by an upstream server (or failed there)
-     * @param blocked blocked, by the hosts file or upstream
+     * <p>{@code second}: the newest one's number, which goes up by one every second: how far the
+     * chart has moved since the last time. {@code here}: answered from the hosts file or the cache,
+     * or not found locally. {@code upstream}: answered by an upstream server (or failed there).
+     * {@code blocked}: blocked, by the hosts file or upstream.
      */
     public record Live(
             long second,
@@ -101,15 +100,13 @@ public final class RateMeter {
     /**
      * Each minute of the last 24 hours, oldest first, the minute still under way last.
      *
-     * @param minuteMillis how long each entry is
-     * @param here queries answered here each minute
-     * @param upstream queries answered by upstream each minute
-     * @param blocked queries blocked each minute
-     * @param upstreamMicros each minute's median upstream round trip, in microseconds, or -1 for a
-     *     minute nothing was forwarded
-     * @param fromCache queries answered from the cache each minute, fresh or expired
-     * @param fromUpstream queries answered by upstream each minute, or failed there
-     * @param fromHosts queries answered from the hosts file each minute (not blocked there)
+     * <p>{@code minuteMillis}: how long each entry is. {@code here}: queries answered here each
+     * minute. {@code upstream}: queries answered by upstream each minute. {@code blocked}: queries
+     * blocked each minute. {@code upstreamMicros}: each minute's median upstream round trip, in
+     * microseconds, or -1 for a minute nothing was forwarded. {@code fromCache}: queries answered
+     * from the cache each minute, fresh or expired. {@code fromUpstream}: queries answered by
+     * upstream each minute, or failed there. {@code fromHosts}: queries answered from the hosts
+     * file each minute (not blocked there).
      */
     public record Day(
             long minuteMillis,
@@ -126,8 +123,8 @@ public final class RateMeter {
     /**
      * Queries in the last minute, and per second over the last {@link #WINDOW_SECONDS}.
      *
-     * @param lastMinute queries in the last 60 complete seconds
-     * @param perSecond queries per second, averaged over the last few seconds
+     * <p>{@code lastMinute}: queries in the last 60 complete seconds. {@code perSecond}: queries
+     * per second, averaged over the last few seconds.
      */
     public record Snapshot(
             long lastMinute,
@@ -137,6 +134,12 @@ public final class RateMeter {
 
     public RateMeter(
             final long now) {
+        counts_ = new long[Outcome.Series.values().length][SECONDS];
+        minutes_ = new long[Outcome.Series.values().length][DAY_MINUTES];
+        fromCache_ = new long[DAY_MINUTES];
+        fromUpstream_ = new long[DAY_MINUTES];
+        fromHosts_ = new long[DAY_MINUTES];
+
         second_ = Math.floorDiv(now, SECOND_MILLIS);
         minute_ = Math.floorDiv(now, MINUTE_MILLIS);
         upstreamMicros_ = new MinuteMedians(now);
@@ -163,9 +166,11 @@ public final class RateMeter {
                     for (long second = second_ - LIVE_SECONDS; second < second_; second++) {
                         seconds.add(counts_[s.ordinal()][slot(second)]);
                     }
+
                     return (List<Long>) seconds.build();
                 })
                 .collect(ImmutableList.toImmutableList());
+
         return new Live(second_ - 1, series.get(Outcome.Series.HERE.ordinal()),
                 series.get(Outcome.Series.UPSTREAM.ordinal()), series.get(Outcome.Series.BLOCKED.ordinal()));
     }
@@ -198,21 +203,14 @@ public final class RateMeter {
                     for (long minute = minute_ - DAY_MINUTES + 1; minute <= minute_; minute++) {
                         minutes.add(minutes_[s.ordinal()][minuteSlot(minute)]);
                     }
+
                     return (List<Long>) minutes.build();
                 })
                 .collect(ImmutableList.toImmutableList());
+
         return new Day(MINUTE_MILLIS, series.get(Outcome.Series.HERE.ordinal()),
                 series.get(Outcome.Series.UPSTREAM.ordinal()), series.get(Outcome.Series.BLOCKED.ordinal()),
                 upstreamMicros_.day(now), minutes(fromCache_), minutes(fromUpstream_), minutes(fromHosts_));
-    }
-
-    private List<Long> minutes(
-            final long... counts) {
-        final ImmutableList.Builder<Long> minutes = ImmutableList.builderWithExpectedSize(DAY_MINUTES);
-        for (long minute = minute_ - DAY_MINUTES + 1; minute <= minute_; minute++) {
-            minutes.add(counts[minuteSlot(minute)]);
-        }
-        return minutes.build();
     }
 
     /**
@@ -228,21 +226,40 @@ public final class RateMeter {
         advanceMinutes(now);
         if (day.here().size() == DAY_MINUTES && day.upstream().size() == DAY_MINUTES
                 && day.blocked().size() == DAY_MINUTES) {
-            restore(day.here(), minutes_[Outcome.Series.HERE.ordinal()], elapsedMinutes);
-            restore(day.upstream(), minutes_[Outcome.Series.UPSTREAM.ordinal()], elapsedMinutes);
-            restore(day.blocked(), minutes_[Outcome.Series.BLOCKED.ordinal()], elapsedMinutes);
+            restoreMinutes(day.here(), minutes_[Outcome.Series.HERE.ordinal()], elapsedMinutes);
+            restoreMinutes(day.upstream(), minutes_[Outcome.Series.UPSTREAM.ordinal()], elapsedMinutes);
+            restoreMinutes(day.blocked(), minutes_[Outcome.Series.BLOCKED.ordinal()], elapsedMinutes);
         }
+
         if (day.fromCache().size() == DAY_MINUTES && day.fromUpstream().size() == DAY_MINUTES) {
-            restore(day.fromCache(), fromCache_, elapsedMinutes);
-            restore(day.fromUpstream(), fromUpstream_, elapsedMinutes);
+            restoreMinutes(day.fromCache(), fromCache_, elapsedMinutes);
+            restoreMinutes(day.fromUpstream(), fromUpstream_, elapsedMinutes);
         }
+
         if (day.fromHosts().size() == DAY_MINUTES) {
-            restore(day.fromHosts(), fromHosts_, elapsedMinutes);
+            restoreMinutes(day.fromHosts(), fromHosts_, elapsedMinutes);
         }
+
         upstreamMicros_.restore(day.upstreamMicros(), now, elapsedMinutes);
     }
 
-    private void restore(
+    public Snapshot snapshot(
+            final long now) {
+        advance(now);
+        return new Snapshot(total(MINUTE), (double) total(WINDOW_SECONDS) / WINDOW_SECONDS);
+    }
+
+    private List<Long> minutes(
+            final long... counts) {
+        final ImmutableList.Builder<Long> minutes = ImmutableList.builderWithExpectedSize(DAY_MINUTES);
+        for (long minute = minute_ - DAY_MINUTES + 1; minute <= minute_; minute++) {
+            minutes.add(counts[minuteSlot(minute)]);
+        }
+
+        return minutes.build();
+    }
+
+    private void restoreMinutes(
             final List<Long> saved,
             final long[] counts,
             final long elapsedMinutes) {
@@ -252,12 +269,6 @@ public final class RateMeter {
                 counts[minuteSlot(minute)] += saved.get(i);
             }
         }
-    }
-
-    public Snapshot snapshot(
-            final long now) {
-        advance(now);
-        return new Snapshot(total(MINUTE), (double) total(WINDOW_SECONDS) / WINDOW_SECONDS);
     }
 
     /**
@@ -271,6 +282,7 @@ public final class RateMeter {
                 total += series[slot(second)];
             }
         }
+
         return total;
     }
 
@@ -283,13 +295,16 @@ public final class RateMeter {
         if (second <= second_) {
             return;
         }
+
         if (second - second_ >= SECONDS) {
             for (final long[] series : counts_) {
                 Arrays.fill(series, 0L);
             }
+
             second_ = second;
             return;
         }
+
         while (second_ < second) {
             second_++;
             for (final long[] series : counts_) {
@@ -304,16 +319,19 @@ public final class RateMeter {
         if (minute <= minute_) {
             return;
         }
+
         // The minutes skipped are cleared, at most a whole day of them.
         final long skipped = Math.min(minute - minute_, DAY_MINUTES);
         for (long m = minute - skipped + 1; m <= minute; m++) {
             for (final long[] series : minutes_) {
                 series[minuteSlot(m)] = 0L;
             }
+
             fromCache_[minuteSlot(m)] = 0L;
             fromUpstream_[minuteSlot(m)] = 0L;
             fromHosts_[minuteSlot(m)] = 0L;
         }
+
         minute_ = minute;
     }
 

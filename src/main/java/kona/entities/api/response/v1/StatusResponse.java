@@ -41,14 +41,11 @@ public final class StatusResponse {
     /**
      * What's running, and where it listens.
      *
-     * @param version Kona's version
-     * @param buildNumber the Git revision it was built from
-     * @param udp the UDP listener's address, "127.0.0.1:53"
-     * @param tcp the TCP listener's address
-     * @param transport the socket transport, "epoll" or "nio"
-     * @param upstreams the upstream servers
-     * @param upstreamTlsName the name the upstreams' TLS certificates must have, when they're asked
-     *     over TLS; null for plain DNS
+     * <p>{@code version}: Kona's version. {@code buildNumber}: the Git revision it was built from.
+     * {@code udp}: the UDP listener's address, "127.0.0.1:53". {@code tcp}: the TCP listener's
+     * address. {@code transport}: the socket transport, "epoll" or "nio". {@code upstreams}: the
+     * upstream servers. {@code upstreamTlsName}: the name the upstreams' TLS certificates must
+     * have, when they're asked over TLS; null for plain DNS.
      */
     public record Status(
             String version,
@@ -72,10 +69,9 @@ public final class StatusResponse {
     /**
      * Cached answers forgotten and asked of upstream again.
      *
-     * @param name the name, lower case
-     * @param type their record type
-     * @param copies how many cached copies were forgotten: one for each way it was asked (with
-     *     EDNS or without, DNSSEC records wanted or not)
+     * <p>{@code name}: the name, lower case. {@code type}: their record type. {@code copies}: how
+     * many cached copies were forgotten: one for each way it was asked (with EDNS or without,
+     * DNSSEC records wanted or not).
      */
     public record Refreshed(
             String name,

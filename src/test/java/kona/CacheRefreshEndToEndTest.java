@@ -50,21 +50,22 @@ public final class CacheRefreshEndToEndTest extends AbstractEndToEndTest {
     /**
      * What upstream answers for every name: 0.0.0.0 while it blocks them.
      */
-    private final AtomicReference<String> address_ = new AtomicReference<>("0.0.0.0");
+    private final AtomicReference<String> address_;
 
     public CacheRefreshEndToEndTest() {
         super("kona-test.conf");
+        address_ = new AtomicReference<>("0.0.0.0");
     }
 
     @BeforeEach
     public void blockEverything() {
         address_.set("0.0.0.0");
-        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, address_.get())), ImmutableList.of())));
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, address_.get())), ImmutableList.of())));
     }
 
     @Test
-    public void asksUpstreamAgainForEveryCopyOfTheAnswer() throws Exception {
+    public void asksUpstreamAgainForEveryCopyOfTheAnswerTest() throws Exception {
         // Asked without DNSSEC records and with: cached twice.
         assertEquals(ImmutableList.of(), ask(TestDns.query(50, "allowed.example.com", TestDns.A)));
         assertEquals(ImmutableList.of(), ask(TestDns.ednsQuery(51, "allowed.example.com", TestDns.A, 1232, true)));
@@ -94,12 +95,13 @@ public final class CacheRefreshEndToEndTest extends AbstractEndToEndTest {
         cache.path("entries").forEach(e -> assertEquals("answer", e.path("kind").asText(), e.toString()));
         // Only the copy asked for DNSSEC records says so.
         final ImmutableSet.Builder<String> flags = ImmutableSet.builder();
+
         cache.path("entries").forEach(e -> flags.add(e.path("flags").toString()));
         assertEquals(ImmutableSet.of("[]", "[\"DNSSEC\"]"), flags.build());
     }
 
     @Test
-    public void refusesWhatIsNotARefreshOfSomethingCached() throws Exception {
+    public void refusesWhatIsNotARefreshOfSomethingCachedTest() throws Exception {
         assertEquals(404, post("/cache/refresh", JSON, "{\"name\": \"never.example.com\"}").statusCode(),
                 "not in the cache");
         assertEquals(0L, upstream_.count("never.example.com"), "asks no one");

@@ -41,7 +41,7 @@ public final class UpstreamMeterTest {
             new InetSocketAddress("192.0.2.53", 853), new InetSocketAddress("2001:db8::53", 853));
 
     @Test
-    public void timesAndCountsEachServerEachMinute() {
+    public void timesAndCountsEachServerEachMinuteTest() {
         final UpstreamMeter meter = new UpstreamMeter(SERVERS, 0L);
         meter.answered(0, 1_000L, 20_000L);
         meter.answered(0, 2_000L, 30_000L);
@@ -56,6 +56,7 @@ public final class UpstreamMeterTest {
         assertEquals(3L, first.answered().get(last - 1));
         assertEquals(-1L, first.micros().get(last), "nothing answered this minute");
         final UpstreamMeter.Day second = days.get(1);
+
         assertEquals("[2001:db8::53]:853", second.server());
         assertEquals(1L, second.failed().get(last - 1));
         assertEquals(-1L, second.micros().get(last - 1), "a failure isn't a response time");
@@ -64,7 +65,7 @@ public final class UpstreamMeterTest {
     }
 
     @Test
-    public void forgetsWhatsOlderThanADay() {
+    public void forgetsWhatsOlderThanADayTest() {
         final UpstreamMeter meter = new UpstreamMeter(SERVERS, 0L);
         meter.answered(0, 1_000L, 20_000L);
         meter.failed(0, 1_000L);
@@ -75,7 +76,7 @@ public final class UpstreamMeterTest {
     }
 
     @Test
-    public void restoresEachServerByNameMovedOnByTheMinutesDown() {
+    public void restoresEachServerByNameMovedOnByTheMinutesDownTest() {
         final UpstreamMeter before = new UpstreamMeter(SERVERS, 0L);
         before.answered(1, 1_000L, 25_000L);
         before.failed(1, 1_000L);

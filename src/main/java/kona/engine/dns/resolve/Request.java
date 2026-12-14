@@ -35,19 +35,14 @@ import java.net.InetSocketAddress;
  * A query as a client sent it, copied out of the decoded message, which is released before any
  * answer comes back from upstream.
  *
- * @param client who sent it
- * @param transport how
- * @param id its ID, which the answer echoes
- * @param opcode its opcode: 0 for a standard query, the only kind answered
- * @param questions how many questions it had: exactly one is answered
- * @param name the (first) question's name as asked, case kept, without the trailing dot; null for
- *     none
- * @param type the question's record type
- * @param dnsClass the question's class
- * @param recursionDesired the RD bit
- * @param z the header's AD and CD bits, as Netty's {@code DnsMessage.z()} holds them
- * @param edns its EDNS OPT record, or null for none
- * @param startNanos when it arrived, on {@link System#nanoTime()}'s clock
+ * <p>{@code client}: who sent it. {@code transport}: how. {@code id}: its ID, which the answer
+ * echoes. {@code opcode}: its opcode: 0 for a standard query, the only kind answered.
+ * {@code questions}: how many questions it had: exactly one is answered. {@code name}: the (first)
+ * question's name as asked, case kept, without the trailing dot; null for none. {@code type}: the
+ * question's record type. {@code dnsClass}: the question's class. {@code recursionDesired}: the RD
+ * bit. {@code z}: the header's AD and CD bits, as Netty's {@code DnsMessage.z()} holds them.
+ * {@code edns}: its EDNS OPT record, or null for none. {@code startNanos}: when it arrived, on
+ * {@link System#nanoTime()}'s clock.
  */
 public record Request(
         InetSocketAddress client,
@@ -74,11 +69,10 @@ public record Request(
     /**
      * An EDNS OPT record (RFC 6891).
      *
-     * @param udpPayloadSize the largest UDP answer the client accepts
-     * @param dnssecOk the DO bit: the client wants DNSSEC records
-     * @param clientSubnet the whole address in its Client Subnet option (RFC 7871), which a
-     *     forwarder adds to say whose query it is, or null; believed only from a forwarder in
-     *     {@code kona.dns.client-subnet-from}
+     * <p>{@code udpPayloadSize}: the largest UDP answer the client accepts. {@code dnssecOk}: the
+     * DO bit: the client wants DNSSEC records. {@code clientSubnet}: the whole address in its
+     * Client Subnet option (RFC 7871), which a forwarder adds to say whose query it is, or null;
+     * believed only from a forwarder in {@code kona.dns.client-subnet-from}.
      */
     public record Edns(
             int udpPayloadSize,
@@ -102,6 +96,7 @@ public record Request(
         if (transport == Transport.TCP) {
             return MAX_TCP_MESSAGE;
         }
+
         return edns == null ? Message.MAX_UDP_WITHOUT_EDNS
                 : Math.max(Message.MAX_UDP_WITHOUT_EDNS, Math.min(Message.MAX_UDP_PAYLOAD, edns.udpPayloadSize()));
     }

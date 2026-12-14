@@ -27,14 +27,22 @@
 package kona.engine.dns;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.net.InetAddresses;
 
+import javax.annotation.Nullable;
 import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.function.LongUnaryOperator;
+
+import static kona.engine.dns.RecordData.address;
+import static kona.engine.dns.RecordData.summary;
+import static kona.engine.dns.WireFormat.encodeName;
+import static kona.engine.dns.WireFormat.readName;
+import static kona.engine.dns.WireFormat.unsignedInt;
+import static kona.engine.dns.WireFormat.unsignedShort;
+import static kona.engine.dns.WireFormat.writeInt;
+import static kona.engine.dns.WireFormat.writeShort;
 
 /**
  * A DNS message as it arrived, read in place: what Kona needs from an upstream server's answer to
@@ -94,25 +102,14 @@ public final class Message {
     private static final long OPT_DO_BIT = 0x8000L;
     private static final int EXTENDED_RCODE_SHIFT = 24;
     private static final int QUESTION_FIXED_LENGTH = 4;
-    private static final int MAX_LABEL = 63;
-    private static final int MAX_NAME = 255;
-    private static final int POINTER = 0xC0;
-    private static final int POINTER_OFFSET_MASK = 0x3FFF;
-    private static final int MAX_POINTERS = 64;
-    private static final int BYTE = 0xFF;
     private static final int SHORT = 0xFFFF;
     private static final long UNSIGNED_INT = 0xFFFF_FFFFL;
 
-    private static final int IPV4_LENGTH = 4;
-    private static final int IPV6_LENGTH = 16;
     /**
      * An SOA's RDATA ends with five 32-bit numbers, the last of which is the negative caching TTL.
      */
     private static final int SOA_NUMBERS_LENGTH = 20;
     private static final int SOA_MIN_LENGTH = 2 + SOA_NUMBERS_LENGTH;
-
-    private static final char FIRST_PRINTABLE = 0x21;
-    private static final char LAST_PRINTABLE = 0x7E;
 
     private final byte[] bytes_;
     private final Question question_;
@@ -121,11 +118,10 @@ public final class Message {
     /**
      * The one question.
      *
-     * @param name lower case, without the trailing dot; empty for the root
-     * @param type its record type, e.g. 1 for A
-     * @param dnsClass its class, 1 for IN
-     * @param nameOffset where its name starts (always {@link #HEADER_LENGTH})
-     * @param end where the question ends, i.e. where the first record starts
+     * <p>{@code name}: lower case, without the trailing dot; empty for the root. {@code type}: its
+     * record type, e.g. 1 for A. {@code dnsClass}: its class, 1 for IN. {@code nameOffset}: where
+     * its name starts (always {@link #HEADER_LENGTH}). {@code end}: where the question ends, i.e.
+     * where the first record starts.
      */
     public record Question(
             String name,
@@ -139,14 +135,11 @@ public final class Message {
     /**
      * One resource record.
      *
-     * @param section {@link #SECTION_ANSWER}, {@link #SECTION_AUTHORITY} or
-     *     {@link #SECTION_ADDITIONAL}
-     * @param type its type, e.g. 5 for CNAME, 41 for EDNS's OPT
-     * @param dnsClass its class (an OPT's is the sender's UDP payload size)
-     * @param ttl its TTL in seconds
-     * @param ttlOffset where its TTL is, to change it in place
-     * @param rdataOffset where its data starts
-     * @param rdataLength how long its data is
+     * <p>{@code section}: {@link #SECTION_ANSWER}, {@link #SECTION_AUTHORITY} or
+     * {@link #SECTION_ADDITIONAL}. {@code type}: its type, e.g. 5 for CNAME, 41 for EDNS's OPT.
+     * {@code dnsClass}: its class (an OPT's is the sender's UDP payload size). {@code ttl}: its TTL
+     * in seconds. {@code ttlOffset}: where its TTL is, to change it in place. {@code rdataOffset}:
+     * where its data starts. {@code rdataLength}: how long its data is.
      */
     public record Record(
             int section,
@@ -176,14 +169,17 @@ public final class Message {
         if (bytes.length < HEADER_LENGTH) {
             throw new DnsWireException("Shorter than a DNS header: " + bytes.length + " bytes");
         }
+
         if (unsignedShort(bytes, QDCOUNT_OFFSET) != 1) {
             throw new DnsWireException("Not one question: " + unsignedShort(bytes, QDCOUNT_OFFSET));
         }
+
         final StringBuilder name = new StringBuilder();
         final int nameEnd = readName(bytes, HEADER_LENGTH, name);
         if (nameEnd + QUESTION_FIXED_LENGTH > bytes.length) {
             throw new DnsWireException("Truncated question");
         }
+
         final Question question = new Question(name.toString(), unsignedShort(bytes, nameEnd),
                 unsignedShort(bytes, nameEnd + 2), HEADER_LENGTH, nameEnd + QUESTION_FIXED_LENGTH);
 
@@ -197,16 +193,19 @@ public final class Message {
                 if (offset + FIXED_RECORD_LENGTH > bytes.length) {
                     throw new DnsWireException("Truncated record");
                 }
+
                 final int rdataLength = unsignedShort(bytes, offset + 8);
                 final int rdataOffset = offset + FIXED_RECORD_LENGTH;
                 if (rdataOffset + rdataLength > bytes.length) {
                     throw new DnsWireException("Record data past the end of the message");
                 }
+
                 records.add(new Record(section + 1, unsignedShort(bytes, offset), unsignedShort(bytes, offset + 2),
                         unsignedInt(bytes, offset + 4), offset + 4, rdataOffset, rdataLength));
                 offset = rdataOffset + rdataLength;
             }
         }
+
         return new Message(bytes, question, records.build());
     }
 
@@ -260,12 +259,13 @@ public final class Message {
         final ImmutableList.Builder<InetAddress> addresses = ImmutableList.builder();
         for (final Record record : records_) {
             if (record.section() == SECTION_ANSWER) {
-                final InetAddress address = address(record);
+                final InetAddress address = address(bytes_, record);
                 if (address != null) {
                     addresses.add(address);
                 }
             }
         }
+
         return addresses.build();
     }
 
@@ -281,9 +281,11 @@ public final class Message {
             if (record.section() != SECTION_ANSWER || added == max) {
                 continue;
             }
-            summaries.add(summary(record));
+
+            summaries.add(summary(bytes_, record));
             added++;
         }
+
         return summaries.build();
     }
 
@@ -317,6 +319,7 @@ public final class Message {
                 return OptionalLong.of(Math.min(record.ttl(), minimum));
             }
         }
+
         return OptionalLong.empty();
     }
 
@@ -328,6 +331,7 @@ public final class Message {
         final byte[] copy = bytes_.clone();
         copy[0] = (byte) (id >>> 8);
         copy[1] = (byte) id;
+
         return new Message(copy, question_, records_);
     }
 
@@ -343,11 +347,13 @@ public final class Message {
                 records.add(record);
                 continue;
             }
+
             final long changed = Math.max(0L, Math.min(UNSIGNED_INT, ttl.applyAsLong(record.ttl())));
             writeInt(copy, record.ttlOffset(), changed);
             records.add(new Record(record.section(), record.type(), record.dnsClass(), changed, record.ttlOffset(),
                     record.rdataOffset(), record.rdataLength()));
         }
+
         return new Message(copy, question_, records.build());
     }
 
@@ -357,21 +363,25 @@ public final class Message {
      * last one (a name in a record after it could point at one that would move), there's more than
      * one, its owner isn't the root, or it carries an extended RCODE, which only it can say.
      */
+    @Nullable
     public Message withoutOpt() {
-        final List<Record> opts = records_.stream().filter(r -> r.type() == RecordTypes.OPT).toList();
+        final List<Record> opts = records_.stream()
+                .filter(r -> r.type() == RecordTypes.OPT)
+                .collect(ImmutableList.toImmutableList());
         if (opts.isEmpty()) {
             return this;
         }
+
         final Record opt = opts.get(0);
         // Its owner, the root, is one byte, then its type and class come before its TTL.
         final int start = opt.ttlOffset() - 1 - 2 - 2;
-        if (opts.size() > 1 || opt.section() != SECTION_ADDITIONAL || records_.getLast() != opt
-                || opt.rdataOffset() + opt.rdataLength() != bytes_.length || start < question_.end()
-                || bytes_[start] != 0 || opt.ttl() >>> EXTENDED_RCODE_SHIFT != 0) {
+        if (opts.size() > 1 || !isLast(opt) || !isBareRootOpt(opt, start)) {
             return null;
         }
+
         final byte[] copy = Arrays.copyOf(bytes_, start);
         writeShort(copy, ARCOUNT_OFFSET, unsignedShort(copy, ARCOUNT_OFFSET) - 1);
+
         return new Message(copy, question_, records_.subList(0, records_.size() - 1));
     }
 
@@ -387,6 +397,7 @@ public final class Message {
         if (additional == SHORT) {
             return this;
         }
+
         final int at = bytes_.length;
         final long ttl = dnssecOk ? OPT_DO_BIT : 0L;
         final byte[] copy = Arrays.copyOf(bytes_, at + BARE_OPT_LENGTH);
@@ -400,6 +411,7 @@ public final class Message {
                 .addAll(records_)
                 .add(new Record(SECTION_ADDITIONAL, RecordTypes.OPT, udpPayload, ttl, at + 5, at + BARE_OPT_LENGTH, 0))
                 .build();
+
         return new Message(copy, question_, records);
     }
 
@@ -415,8 +427,10 @@ public final class Message {
         if (encoded == null || encoded.length != length) {
             return this;
         }
+
         final byte[] copy = bytes_.clone();
         System.arraycopy(encoded, 0, copy, question_.nameOffset(), encoded.length);
+
         return new Message(copy, question_, records_);
     }
 
@@ -429,6 +443,7 @@ public final class Message {
         if (bytes_.length <= maxLength) {
             return this;
         }
+
         final byte[] truncated = new byte[question_.end()];
         System.arraycopy(bytes_, 0, truncated, 0, truncated.length);
         truncated[FLAGS_OFFSET] = (byte) (truncated[FLAGS_OFFSET] | (FLAG_TC >>> 8));
@@ -436,6 +451,7 @@ public final class Message {
             truncated[count] = 0;
             truncated[count + 1] = 0;
         }
+
         return new Message(truncated, question_, ImmutableList.of());
     }
 
@@ -443,172 +459,24 @@ public final class Message {
         return unsignedShort(bytes_, FLAGS_OFFSET);
     }
 
-    private InetAddress address(
+    /**
+     * Whether {@code record} is the message's last: the last of the additional section, its data
+     * ending the message.
+     */
+    private boolean isLast(
             final Record record) {
-        final boolean a = record.type() == RecordTypes.A && record.rdataLength() == IPV4_LENGTH;
-        final boolean aaaa = record.type() == RecordTypes.AAAA && record.rdataLength() == IPV6_LENGTH;
-        if (!a && !aaaa) {
-            return null;
-        }
-        final byte[] address = new byte[record.rdataLength()];
-        System.arraycopy(bytes_, record.rdataOffset(), address, 0, address.length);
-        try {
-            return InetAddress.getByAddress(address);
-        } catch (final UnknownHostException e) {
-            return null;
-        }
-    }
-
-    private String summary(
-            final Record record) {
-        final InetAddress address = address(record);
-        if (address != null) {
-            return InetAddresses.toAddrString(address);
-        }
-        if (record.type() == RecordTypes.CNAME || record.type() == RecordTypes.PTR) {
-            final StringBuilder target = new StringBuilder();
-            try {
-                readName(bytes_, record.rdataOffset(), target);
-                return RecordTypes.name(record.type()) + " " + target;
-            } catch (final DnsWireException e) {
-                return RecordTypes.name(record.type());
-            }
-        }
-        return RecordTypes.name(record.type());
+        return record.section() == SECTION_ADDITIONAL && records_.getLast() == record
+                && record.rdataOffset() + record.rdataLength() == bytes_.length;
     }
 
     /**
-     * Reads the name at {@code offset}, following compression pointers, into {@code name} (lower
-     * case, labels joined with dots, odd bytes escaped as {@code \ddd}) if it isn't null.
-     *
-     * @return where the name ends in place, i.e. after its first pointer or its terminating zero
+     * Whether the OPT record {@code opt}, starting at {@code start}, can be taken out as it is: its
+     * owner is the root, after the question, and it carries no extended RCODE.
      */
-    /* package */ static int readName(
-            final byte[] bytes,
-            final int offset,
-            final StringBuilder name) throws DnsWireException {
-        int position = offset;
-        int end = -1;
-        int pointers = 0;
-        int length = 0;
-        while (true) {
-            if (position >= bytes.length) {
-                throw new DnsWireException("Name runs past the end of the message");
-            }
-            final int label = bytes[position] & BYTE;
-            if ((label & POINTER) == POINTER) {
-                if (position + 1 >= bytes.length) {
-                    throw new DnsWireException("Truncated compression pointer");
-                }
-                final int target = unsignedShort(bytes, position) & POINTER_OFFSET_MASK;
-                // Only backwards, which also means no loops.
-                if (target >= position || ++pointers > MAX_POINTERS) {
-                    throw new DnsWireException("Compression pointer doesn't point backwards");
-                }
-                if (end < 0) {
-                    end = position + 2;
-                }
-                position = target;
-                continue;
-            }
-            if (label > MAX_LABEL) {
-                throw new DnsWireException("Unsupported label type: " + label);
-            }
-            if (label == 0) {
-                return end < 0 ? position + 1 : end;
-            }
-            if (position + 1 + label > bytes.length) {
-                throw new DnsWireException("Label runs past the end of the message");
-            }
-            length += label + 1;
-            // Plus the terminating zero.
-            if (length + 1 > MAX_NAME) {
-                throw new DnsWireException("Name longer than " + MAX_NAME + " bytes");
-            }
-            if (name != null) {
-                if (!name.isEmpty()) {
-                    name.append('.');
-                }
-                appendLabel(bytes, position + 1, label, name);
-            }
-            position += 1 + label;
-        }
-    }
-
-    private static void appendLabel(
-            final byte[] bytes,
-            final int offset,
-            final int length,
-            final StringBuilder name) {
-        for (int i = offset; i < offset + length; i++) {
-            final char c = (char) (bytes[i] & BYTE);
-            if (c >= 'A' && c <= 'Z') {
-                name.append((char) (c + ('a' - 'A')));
-            } else if (c < FIRST_PRINTABLE || c > LAST_PRINTABLE || c == '.' || c == '\\') {
-                name.append('\\').append(String.format("%03d", (int) c));
-            } else {
-                name.append(c);
-            }
-        }
-    }
-
-    /**
-     * {@code name} in wire format, or null if it isn't printable ASCII in labels of 1 to 63.
-     */
-    /* package */ static byte[] encodeName(
-            final String name) {
-        final String trimmed = name.endsWith(".") ? name.substring(0, name.length() - 1) : name;
-        if (trimmed.isEmpty()) {
-            return new byte[] {0};
-        }
-        final String[] labels = trimmed.split("\\.", -1);
-        final byte[] encoded = new byte[trimmed.length() + 2];
-        int position = 0;
-        for (final String label : labels) {
-            if (label.isEmpty() || label.length() > MAX_LABEL) {
-                return null;
-            }
-            encoded[position++] = (byte) label.length();
-            for (int i = 0; i < label.length(); i++) {
-                final char c = label.charAt(i);
-                if (c < FIRST_PRINTABLE || c > LAST_PRINTABLE) {
-                    return null;
-                }
-                encoded[position++] = (byte) c;
-            }
-        }
-        encoded[position] = 0;
-        return encoded.length > MAX_NAME ? null : encoded;
-    }
-
-    private static int unsignedShort(
-            final byte[] bytes,
-            final int offset) {
-        return ((bytes[offset] & BYTE) << 8 | (bytes[offset + 1] & BYTE)) & SHORT;
-    }
-
-    private static long unsignedInt(
-            final byte[] bytes,
-            final int offset) {
-        return ((long) unsignedShort(bytes, offset) << 16 | unsignedShort(bytes, offset + 2)) & UNSIGNED_INT;
-    }
-
-    private static void writeShort(
-            final byte[] bytes,
-            final int offset,
-            final int value) {
-        bytes[offset] = (byte) (value >>> 8);
-        bytes[offset + 1] = (byte) value;
-    }
-
-    private static void writeInt(
-            final byte[] bytes,
-            final int offset,
-            final long value) {
-        bytes[offset] = (byte) (value >>> 24);
-        bytes[offset + 1] = (byte) (value >>> 16);
-        bytes[offset + 2] = (byte) (value >>> 8);
-        bytes[offset + 3] = (byte) value;
+    private boolean isBareRootOpt(
+            final Record opt,
+            final int start) {
+        return start >= question_.end() && bytes_[start] == 0 && opt.ttl() >>> EXTENDED_RCODE_SHIFT == 0;
     }
 
 }

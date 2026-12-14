@@ -38,21 +38,17 @@ import java.util.stream.Stream;
  * What Kona answers without asking upstream, and which upstream answers it won't pass on: the
  * dnsmasq options the Pi ran with, by the same names.
  *
- * @param domainNeeded never send a plain name ("printer", without dots) upstream: dnsmasq's
- *     domain-needed
- * @param bogusPriv never send a reverse lookup of a private address upstream, nor any other name
- *     in a private range's reverse tree (RFC 6303): dnsmasq's bogus-priv, and more
- * @param localDomains domains answered only from the hosts file, e.g. "foobar.local": dnsmasq's
- *     local=/foobar.local/
- * @param reservedDomains more domains answered only from the hosts file: the ones set aside for
- *     local use (local, home.arpa, internal, ...) and those routers use (lan, home, ...), which
- *     no public resolver has anything for, so asking one only tells it what's on the LAN
- * @param rebindProtection drop upstream answers that point a name at a private address: dnsmasq's
- *     stop-dns-rebind
- * @param rebindLocalhostOk let upstream answers point at 127.0.0.0/8 and ::1: dnsmasq's
- *     rebind-localhost-ok
- * @param rebindOkDomains domains whose names may point at private addresses: dnsmasq's
- *     rebind-domain-ok
+ * <p>{@code domainNeeded}: never send a plain name ("printer", without dots) upstream: dnsmasq's
+ * domain-needed. {@code bogusPriv}: never send a reverse lookup of a private address upstream, nor
+ * any other name in a private range's reverse tree (RFC 6303): dnsmasq's bogus-priv, and more.
+ * {@code localDomains}: domains answered only from the hosts file, e.g. "foobar.local": dnsmasq's
+ * local=/foobar.local/. {@code reservedDomains}: more domains answered only from the hosts file:
+ * the ones set aside for local use (local, home.arpa, internal, ...) and those routers use (lan,
+ * home, ...), which no public resolver has anything for, so asking one only tells it what's on the
+ * LAN. {@code rebindProtection}: drop upstream answers that point a name at a private address:
+ * dnsmasq's stop-dns-rebind. {@code rebindLocalhostOk}: let upstream answers point at 127.0.0.0/8
+ * and ::1: dnsmasq's rebind-localhost-ok. {@code rebindOkDomains}: domains whose names may point at
+ * private addresses: dnsmasq's rebind-domain-ok.
  */
 public record Rules(
         boolean domainNeeded,
@@ -103,9 +99,11 @@ public record Rules(
         if (!rebindProtection || rebindOkDomains.stream().anyMatch(d -> Names.isWithin(name, d))) {
             return false;
         }
+
         if (rebindLocalhostOk && LOOPBACK.stream().anyMatch(cidr -> cidr.contains(address))) {
             return false;
         }
+
         return isPrivate(address);
     }
 
@@ -126,6 +124,7 @@ public record Rules(
         for (final String cidr : cidrs) {
             parsed.add(Cidr.parse(cidr));
         }
+
         return parsed.build();
     }
 

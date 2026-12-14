@@ -26,6 +26,7 @@
 
 package kona.engine.dns;
 
+import javax.annotation.Nullable;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 
@@ -61,6 +62,7 @@ public final class ClientSubnet {
      * exactly one Client Subnet option and that names a whole address; else null, as for anything
      * malformed.
      */
+    @Nullable
     public static InetAddress address(
             final byte[] rdata) {
         InetAddress found = null;
@@ -69,27 +71,33 @@ public final class ClientSubnet {
             if (offset + OPTION_HEADER_LENGTH > rdata.length) {
                 return null;
             }
+
             final int code = unsignedShort(rdata, offset);
             final int length = unsignedShort(rdata, offset + 2);
             final int data = offset + OPTION_HEADER_LENGTH;
             if (data + length > rdata.length) {
                 return null;
             }
+
             if (code == OPTION_CODE) {
                 if (found != null) {
                     // More than one (RFC 7871 7.1.1: FORMERR): believe neither.
                     return null;
                 }
+
                 found = wholeAddress(rdata, data, length);
                 if (found == null) {
                     return null;
                 }
             }
+
             offset = data + length;
         }
+
         return found;
     }
 
+    @Nullable
     private static InetAddress wholeAddress(
             final byte[] rdata,
             final int offset,
@@ -97,15 +105,17 @@ public final class ClientSubnet {
         if (length < FIXED_LENGTH) {
             return null;
         }
+
         final int family = unsignedShort(rdata, offset);
         final int sourcePrefix = rdata[offset + 2] & BYTE;
         final int scopePrefix = rdata[offset + 3] & BYTE;
         final int addressLength = length - FIXED_LENGTH;
-        final int expected = family == FAMILY_IPV4 ? IPV4_LENGTH : family == FAMILY_IPV6 ? IPV6_LENGTH : -1;
+        final int expected = addressLength(family);
         if (expected < 0 || addressLength != expected || sourcePrefix != expected * BITS_PER_BYTE
                 || scopePrefix != 0) {
             return null;
         }
+
         final byte[] address = new byte[addressLength];
         System.arraycopy(rdata, offset + FIXED_LENGTH, address, 0, addressLength);
         try {
@@ -113,6 +123,20 @@ public final class ClientSubnet {
         } catch (final UnknownHostException e) {
             return null;
         }
+    }
+
+    /**
+     * How long an address of {@code family} is, in bytes: -1 for a family other than IPv4 and IPv6.
+     */
+    private static int addressLength(
+            final int family) {
+        if (family == FAMILY_IPV4) {
+            return IPV4_LENGTH;
+        } else if (family == FAMILY_IPV6) {
+            return IPV6_LENGTH;
+        }
+
+        return -1;
     }
 
     private static int unsignedShort(

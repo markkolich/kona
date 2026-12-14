@@ -32,8 +32,8 @@ import io.netty.handler.codec.dns.DefaultDnsPtrRecord;
 import io.netty.handler.codec.dns.DefaultDnsQuestion;
 import io.netty.handler.codec.dns.DefaultDnsRawRecord;
 import io.netty.handler.codec.dns.DnsQuery;
-import io.netty.handler.codec.dns.DnsRawRecord;
 import io.netty.handler.codec.dns.DnsQuestion;
+import io.netty.handler.codec.dns.DnsRawRecord;
 import io.netty.handler.codec.dns.DnsRecord;
 import io.netty.handler.codec.dns.DnsRecordType;
 import io.netty.handler.codec.dns.DnsResponse;
@@ -74,6 +74,7 @@ import java.net.InetSocketAddress;
                                 : null);
             }
         }
+
         return new Request(client, transport, query.id(), query.opCode().byteValue() & 0xF, questions,
                 question == null ? null : Names.asAsked(question.name()),
                 question == null ? 0 : question.type().intValue(),
@@ -100,12 +101,14 @@ import java.net.InetSocketAddress;
                 response.addRecord(DnsSection.ANSWER, record(name, request.dnsClass(), record));
             }
         }
+
         if (request.edns() != null) {
             // Advertising the most Kona accepts over UDP, as it sends.
             final DnsRecord opt = new DefaultDnsRawRecord(ROOT, DnsRecordType.OPT, Message.MAX_UDP_PAYLOAD, 0L,
                     Unpooled.EMPTY_BUFFER);
             response.addRecord(DnsSection.ADDITIONAL, opt);
         }
+
         return response;
     }
 
@@ -116,6 +119,7 @@ import java.net.InetSocketAddress;
         if (record.address() == null) {
             return new DefaultDnsPtrRecord(name, dnsClass, record.ttl(), record.target() + ".");
         }
+
         return new DefaultDnsRawRecord(name, DnsRecordType.valueOf(record.type()), dnsClass, record.ttl(),
                 Unpooled.wrappedBuffer(record.address().getAddress()));
     }

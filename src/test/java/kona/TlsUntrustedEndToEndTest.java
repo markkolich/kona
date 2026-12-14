@@ -60,7 +60,7 @@ public final class TlsUntrustedEndToEndTest extends AbstractEndToEndTest {
      * Each question tries to connect afresh, and each attempt fails: nothing is remembered.
      */
     @Test
-    public void refusesAnUntrustedCertificate() throws Exception {
+    public void refusesAnUntrustedCertificateTest() throws Exception {
         for (int i = 0; i < 2; i++) {
             final DnsResponse response = udp(TestDns.query(9, "refused-" + i + ".example.com", TestDns.A));
             try {
@@ -69,6 +69,7 @@ public final class TlsUntrustedEndToEndTest extends AbstractEndToEndTest {
                 response.release();
             }
         }
+
         assertTrue(upstream_.queries().isEmpty(), "no question went to it");
         final JsonNode upstream = getJson("/diagnostics").path("upstreams").get(0);
         assertTrue(upstream.path("connections").asText().startsWith("0 "), upstream.path("connections").asText());

@@ -36,20 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public final class QueryLogTest {
 
-    private static void add(
-            final QueryLog log,
-            final String name) {
-        log.add(Instant.EPOCH, "127.0.0.1", "UDP", name, "A", Outcome.FORWARDED, "NOERROR", ImmutableList.of(),
-                null, 0L, null);
-    }
-
-    private static List<String> names(
-            final List<QueryLog.QueryEvent> events) {
-        return events.stream().map(QueryLog.QueryEvent::name).toList();
-    }
-
     @Test
-    public void numbersEventsAndReturnsThoseAfterOne() {
+    public void numbersEventsAndReturnsThoseAfterOneTest() {
         final QueryLog log = new QueryLog(10);
         assertEquals(0L, log.newest());
         add(log, "a");
@@ -62,28 +50,30 @@ public final class QueryLogTest {
     }
 
     @Test
-    public void keepsOnlyTheLatest() {
+    public void keepsOnlyTheLatestTest() {
         final QueryLog log = new QueryLog(3);
         for (final String name : ImmutableList.of("a", "b", "c", "d", "e")) {
             add(log, name);
         }
+
         assertEquals(ImmutableList.of("c", "d", "e"), names(log.all()));
         assertEquals(ImmutableList.of("c", "d", "e"), names(log.after(1L, 10)), "what's gone is gone");
         assertEquals(5L, log.all().get(2).seq());
     }
 
     @Test
-    public void restoresQueriesAndCarriesOnTheirNumbers() {
+    public void restoresQueriesAndCarriesOnTheirNumbersTest() {
         final QueryLog before = new QueryLog(10);
         for (int i = 0; i < 3; i++) {
-            before.add(Instant.EPOCH, "192.168.77.11", "UDP", "foobar.example.com", "A", Outcome.FORWARDED,
-                    "NOERROR", ImmutableList.of(), "192.0.2.53", 1_000L, null);
+            before.add(new QueryLog.Query(Instant.EPOCH, "192.168.77.11", "UDP", "foobar.example.com", "A",
+                    Outcome.FORWARDED, "NOERROR", ImmutableList.of(), "192.0.2.53", 1_000L, null));
         }
+
         final QueryLog after = new QueryLog(10);
         after.restore(before.all());
         assertEquals(3, after.all().size());
-        assertEquals(4L, after.add(Instant.EPOCH, "192.168.77.11", "UDP", "foobar.example.com", "A",
-                Outcome.CACHED, "NOERROR", ImmutableList.of(), null, 100L, null).seq());
+        assertEquals(4L, after.add(new QueryLog.Query(Instant.EPOCH, "192.168.77.11", "UDP", "foobar.example.com",
+                "A", Outcome.CACHED, "NOERROR", ImmutableList.of(), null, 100L, null)).seq());
     }
 
     /**
@@ -91,11 +81,12 @@ public final class QueryLogTest {
      * nothing has filled, which must be skipped rather than read.
      */
     @Test
-    public void restoresIntoALargerLog() {
+    public void restoresIntoALargerLogTest() {
         final QueryLog before = new QueryLog(3);
         for (final String name : ImmutableList.of("a", "b", "c", "d", "e")) {
             add(before, name);
         }
+
         final QueryLog after = new QueryLog(10);
         after.restore(before.all());
         assertEquals(ImmutableList.of("c", "d", "e"), names(after.all()));
@@ -110,7 +101,7 @@ public final class QueryLogTest {
      * one numbered for it is read back.
      */
     @Test
-    public void readsBackOnlyTheQueryNumberedForEachSlot() {
+    public void readsBackOnlyTheQueryNumberedForEachSlotTest() {
         final QueryLog before = new QueryLog(10);
         add(before, "a");
         final QueryLog.QueryEvent first = before.all().get(0);
@@ -119,6 +110,20 @@ public final class QueryLogTest {
                 first.client(), first.transport(), "b", first.type(), first.outcome(), first.rcode(),
                 first.answers(), first.upstream(), first.micros(), first.detail())));
         assertEquals(ImmutableList.of("b"), names(after.all()));
+    }
+
+    private static void add(
+            final QueryLog log,
+            final String name) {
+        log.add(new QueryLog.Query(Instant.EPOCH, "127.0.0.1", "UDP", name, "A", Outcome.FORWARDED, "NOERROR",
+                ImmutableList.of(), null, 0L, null));
+    }
+
+    private static List<String> names(
+            final List<QueryLog.QueryEvent> events) {
+        return events.stream()
+                .map(QueryLog.QueryEvent::name)
+                .collect(ImmutableList.toImmutableList());
     }
 
 }

@@ -65,7 +65,7 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void everyPathOutsideTheApiGetsTheIndexPage() throws Exception {
+    public void everyPathOutsideTheApiGetsTheIndexPageTest() throws Exception {
         for (final String path : ImmutableList.of("/", "/queries", "/hosts", "/config", "/diagnostics", "/foobar")) {
             final HttpResponse<String> page = getPage(path);
             assertEquals(200, page.statusCode(), path);
@@ -75,29 +75,32 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
             assertTrue(page.body().contains("data-build-number=\"" + BuildVersion.getInstance().getBuildNumber()
                     + "\""), path);
         }
+
         assertFalse(get("/foobar").body().contains("id=\"app\""), "the API isn't the page");
         assertEquals(404, getPage("/static/foobar.js").statusCode());
     }
 
     @Test
-    public void theIndexPageLoadsTheBuiltFrontEnd() throws Exception {
+    public void theIndexPageLoadsTheBuiltFrontEndTest() throws Exception {
         final String page = getPage("/").body();
         if (!Files.exists(Paths.get(VITE_MANIFEST))) {
             assertTrue(page.contains("The front end has not been built"), page);
             return;
         }
+
         final Matcher script = MODULE_SCRIPT.matcher(page);
         assertTrue(script.find(), page);
         final HttpResponse<String> bundle = getPage(script.group(1).substring("/kona".length()));
         assertEquals(200, bundle.statusCode());
         assertTrue(bundle.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElse("").contains("javascript"));
         final Matcher stylesheet = STYLESHEET.matcher(page);
+
         assertTrue(stylesheet.find(), page);
         assertEquals(200, getPage(stylesheet.group(1).substring("/kona".length())).statusCode());
     }
 
     @Test
-    public void tailsQueriesAfterTheNewestSeen() throws Exception {
+    public void tailsQueriesAfterTheNewestSeenTest() throws Exception {
         udp(TestDns.query(1, "foobar.home.foobar", TestDns.A)).release();
         final JsonNode first = getJson("/queries");
         final long newest = first.path("newest").asLong();
@@ -126,13 +129,13 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
      * On Linux (the DNS server, or a container: see CLAUDE.md) the sockets run on epoll.
      */
     @Test
-    public void usesEpollWhereItIsAvailable() throws Exception {
+    public void usesEpollWhereItIsAvailableTest() throws Exception {
         final String transport = getJson("/status").path("transport").asText();
         assertEquals(Epoll.isAvailable() ? "epoll (recvmmsg, sendmmsg)" : "nio", transport);
     }
 
     @Test
-    public void everyOtherPageServesItsViewAsJson() throws Exception {
+    public void everyOtherPageServesItsViewAsJsonTest() throws Exception {
         udp(TestDns.query(10, "ads.example.com", TestDns.A)).release();
         final JsonNode overview = getJson("/overview");
         final ImmutableList.Builder<String> tiles = ImmutableList.builder();
@@ -143,6 +146,7 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
         assertTrue(overview.path("topClients").get(0).path("count").asLong() >= 1L);
         // The 24-hour chart: three lines of 96 points, and the blocked query counted.
         final JsonNode day = overview.path("day");
+
         assertEquals(96, day.path("here").asText().split(" ").length);
         assertEquals(96, day.path("blocked").asText().split(" ").length);
         assertTrue(day.path("totalBlocked").asLong() >= 1L, day.toString());
@@ -181,7 +185,7 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void looksNamesUpWithoutAskingAnyone() throws Exception {
+    public void looksNamesUpWithoutAskingAnyoneTest() throws Exception {
         assertEquals("hosts", getJson("/lookup?name=Foobar.home.foobar").path("outcome").asText());
         assertEquals("192.168.77.10", getJson("/lookup?name=foobar.home.foobar").path("answers").get(0).asText());
         assertEquals("blocked", getJson("/lookup?name=ads.example.com&type=aaaa").path("outcome").asText());
@@ -196,13 +200,14 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void servesStaticFiles() throws Exception {
+    public void servesStaticFilesTest() throws Exception {
         final HttpResponse<String> robots = getPage("/static/robots.txt");
         assertEquals(200, robots.statusCode());
         assertEquals("public,max-age=3600", robots.headers().firstValue(HttpHeaders.CACHE_CONTROL).orElse(""));
         final HttpResponse<String> directory = getPage("/static/");
         assertTrue(directory.statusCode() >= 400, "directory: " + directory.statusCode());
         final HttpResponse<String> outside = getPage("/static/%2e%2e/templates/index.ftl");
+
         assertTrue(outside.statusCode() >= 400, "outside: " + outside.statusCode());
         assertFalse(outside.body().contains("<#--"));
     }

@@ -80,11 +80,8 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
         properties.put("javax.net.ssl.trustStore", "src/test/resources/upstream-truststore.p12");
         properties.put("javax.net.ssl.trustStorePassword", "foobar");
         properties.put("javax.net.ssl.trustStoreType", "PKCS12");
-        return properties;
-    }
 
-    private FakeUpstream second() {
-        return upstreams_.get(1);
+        return properties;
     }
 
     @BeforeEach
@@ -96,7 +93,7 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void asksOverTlsWithTheNameAsSni() throws Exception {
+    public void asksOverTlsWithTheNameAsSniTest() throws Exception {
         assertEquals(ImmutableList.of("192.0.2.1"), ask("tls.example.com"));
         for (final FakeUpstream upstream : upstreams_) {
             assertEquals(1L, upstream.awaitCount("tls.example.com", 1L));
@@ -106,17 +103,19 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void keepsOneConnectionForManyQuestions() throws Exception {
+    public void keepsOneConnectionForManyQuestionsTest() throws Exception {
         // Until both connections are up, so neither handshake is counted below: a question waiting
         // on a connection still being set up is sent once it's up (only to time that server, when the
         // other has answered first), and a server has heard one once its connection is up.
         for (int i = 0; i < 10 && upstreams_.stream().anyMatch(u -> u.queries().isEmpty()); i++) {
             ask("warm-" + i + ".example.com");
         }
+
         upstreams_.forEach(FakeUpstream::clear);
         for (int i = 0; i < 5; i++) {
             assertEquals(ImmutableList.of("192.0.2.1"), ask("many-" + i + ".example.com"));
         }
+
         // Only these: a warm-up question may reach the slower server after the clear.
         for (final FakeUpstream upstream : upstreams_) {
             assertEquals(5L, upstream.awaitCount(q -> q.name().startsWith("many-"), 5L));
@@ -125,7 +124,7 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void connectsAgainAfterTheServerCloses() throws Exception {
+    public void connectsAgainAfterTheServerClosesTest() throws Exception {
         // Only one server answers, so its answer to the second question has to come over a new
         // connection (or the first one, asked again).
         second().setBehavior(q -> FakeUpstream.Reply.none());
@@ -140,7 +139,7 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
      * asked again, once, on a new connection.
      */
     @Test
-    public void asksAgainWhenTheConnectionClosesBeforeTheAnswer() throws Exception {
+    public void asksAgainWhenTheConnectionClosesBeforeTheAnswerTest() throws Exception {
         // Only the first server answers, so the answer has to be its own, asked again on a new
         // connection. (With both answering, the other's could come first: it would still be asked
         // again, to time it, but the test couldn't tell whose answer it got.)
@@ -148,7 +147,7 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
         // A connection that has answered before.
         ask("used.example.com");
         final AtomicBoolean closed = new AtomicBoolean();
-        upstream_.setBehavior(q -> q.name().equals("dropped.example.com") && closed.compareAndSet(false, true)
+        upstream_.setBehavior(q -> "dropped.example.com".equals(q.name()) && closed.compareAndSet(false, true)
                 ? FakeUpstream.Reply.closeConnection()
                 : FakeUpstream.Reply.now(answer(q, "192.0.2.2")));
         assertEquals(ImmutableList.of("192.0.2.2"), ask("dropped.example.com"));
@@ -161,12 +160,13 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
      * counted as one that didn't match.
      */
     @Test
-    public void dropsALateAnswerQuietly() throws Exception {
+    public void dropsALateAnswerQuietlyTest() throws Exception {
         upstream_.setBehavior(q -> FakeUpstream.Reply.later(answer(q, "192.0.2.3"), 1_300L));
         second().setBehavior(q -> FakeUpstream.Reply.now(answer(q, "192.0.2.4")));
         final long rejectedBefore = rejected(0);
         assertEquals(ImmutableList.of("192.0.2.4"), ask("race.example.com"));
         Thread.sleep(1_600L);
+
         // The connection still works, and the late answer wasn't taken for a stray one.
         upstream_.setBehavior(q -> FakeUpstream.Reply.now(answer(q, "192.0.2.5")));
         second().setBehavior(q -> FakeUpstream.Reply.none());
@@ -175,7 +175,7 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void showsTlsOnThePages() throws Exception {
+    public void showsTlsOnThePagesTest() throws Exception {
         ask("pages.example.com");
         final JsonNode status = getJson("/status");
         assertEquals(TLS_NAME, status.path("upstreamTlsName").asText());
@@ -190,13 +190,18 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
         boolean shown = false;
         for (final JsonNode section : getJson("/config").path("sections")) {
             for (final JsonNode setting : section.path("settings")) {
-                if (setting.path("key").asText().equals("kona.upstream.tls-name")) {
+                if ("kona.upstream.tls-name".equals(setting.path("key").asText())) {
                     assertEquals(TLS_NAME, setting.path("value").asText());
                     shown = true;
                 }
             }
         }
+
         assertTrue(shown, "kona.upstream.tls-name on the config page");
+    }
+
+    private FakeUpstream second() {
+        return upstreams_.get(1);
     }
 
     private List<String> ask(
@@ -219,7 +224,7 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
     private static byte[] answer(
             final FakeUpstream.Query query,
             final String address) {
-        return FakeUpstream.answer(query, TestDns.NOERROR, false, ImmutableList.of(FakeUpstream.ipv4(300, address)),
+        return FakeAnswers.answer(query, TestDns.NOERROR, false, ImmutableList.of(FakeAnswers.ipv4(300, address)),
                 ImmutableList.of());
     }
 

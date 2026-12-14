@@ -27,13 +27,13 @@
 package kona.engine.metrics;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.net.InetAddresses;
 
 import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /**
  * Each upstream server's last 24 hours, minute by minute: its median response time, how many
@@ -56,11 +56,9 @@ public final class UpstreamMeter {
     /**
      * One server's day, each list oldest minute first.
      *
-     * @param server which ({@link #name})
-     * @param micros each minute's median response time, in microseconds, or -1 for a minute it
-     *     answered nothing
-     * @param answered how many questions it answered each minute
-     * @param failed how many it failed each minute
+     * <p>{@code server}: which ({@link #name}). {@code micros}: each minute's median response time,
+     * in microseconds, or -1 for a minute it answered nothing. {@code answered}: how many questions
+     * it answered each minute. {@code failed}: how many it failed each minute.
      */
     public record Day(
             String server,
@@ -120,6 +118,7 @@ public final class UpstreamMeter {
         for (int i = 0; i < servers_.size(); i++) {
             days.add(new Day(servers_.get(i), micros_.get(i).day(now), minutes(answered_[i]), minutes(failed_[i])));
         }
+
         return days.build();
     }
 
@@ -132,13 +131,16 @@ public final class UpstreamMeter {
             final long now,
             final long elapsedMinutes) {
         advance(now);
+        // A day saved without a server's name matches no server.
         final Map<String, Day> byServer = saved.stream()
-                .collect(Collectors.toMap(Day::server, Function.identity(), (first, second) -> second));
+                .filter(day -> day.server() != null)
+                .collect(ImmutableMap.toImmutableMap(Day::server, Function.identity(), (first, second) -> second));
         for (int i = 0; i < servers_.size(); i++) {
             final Day day = byServer.get(servers_.get(i));
             if (day == null) {
                 continue;
             }
+
             micros_.get(i).restore(day.micros(), now, elapsedMinutes);
             if (day.answered().size() == RateMeter.DAY_MINUTES && day.failed().size() == RateMeter.DAY_MINUTES) {
                 restore(day.answered(), answered_[i], elapsedMinutes);
@@ -165,6 +167,7 @@ public final class UpstreamMeter {
         for (long minute = minute_ - RateMeter.DAY_MINUTES + 1; minute <= minute_; minute++) {
             minutes.add(counts[slot(minute)]);
         }
+
         return minutes.build();
     }
 
@@ -177,6 +180,7 @@ public final class UpstreamMeter {
         if (minute <= minute_) {
             return;
         }
+
         final long skipped = Math.min(minute - minute_, RateMeter.DAY_MINUTES);
         for (long m = minute - skipped + 1; m <= minute; m++) {
             for (int i = 0; i < servers_.size(); i++) {
@@ -184,6 +188,7 @@ public final class UpstreamMeter {
                 failed_[i][slot(m)] = 0L;
             }
         }
+
         minute_ = minute;
     }
 

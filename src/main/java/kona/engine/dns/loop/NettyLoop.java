@@ -70,8 +70,8 @@ public final class NettyLoop {
     /**
      * Starts the loop's one thread.
      *
-     * @param threadName the loop thread's name
-     * @param nativeTransport whether to use epoll where it is available
+     * <p>{@code threadName}: the loop thread's name. {@code nativeTransport}: whether to use epoll
+     * where it is available.
      */
     public NettyLoop(
             final String threadName,

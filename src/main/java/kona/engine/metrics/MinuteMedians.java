@@ -46,9 +46,9 @@ import java.util.SplittableRandom;
 
     private static final long NONE = -1L;
 
-    private final long[] medians_ = new long[RateMeter.DAY_MINUTES];
-    private final long[] samples_ = new long[MAX_SAMPLES_PER_MINUTE];
-    private final SplittableRandom random_ = new SplittableRandom();
+    private final long[] medians_;
+    private final long[] samples_;
+    private final SplittableRandom random_;
 
     private long minute_;
     private int sampled_;
@@ -56,6 +56,10 @@ import java.util.SplittableRandom;
 
     /* package */ MinuteMedians(
             final long now) {
+        medians_ = new long[RateMeter.DAY_MINUTES];
+        samples_ = new long[MAX_SAMPLES_PER_MINUTE];
+        random_ = new SplittableRandom();
+
         minute_ = Math.floorDiv(now, RateMeter.MINUTE_MILLIS);
         Arrays.fill(medians_, NONE);
     }
@@ -69,6 +73,7 @@ import java.util.SplittableRandom;
             samples_[sampled_++] = value;
             return;
         }
+
         final long replace = random_.nextLong(seen_);
         if (replace < MAX_SAMPLES_PER_MINUTE) {
             samples_[(int) replace] = value;
@@ -86,6 +91,7 @@ import java.util.SplittableRandom;
         for (long minute = minute_ - RateMeter.DAY_MINUTES + 1; minute < minute_; minute++) {
             medians.add(medians_[slot(minute)]);
         }
+
         medians.add(median());
         return medians.build();
     }
@@ -103,11 +109,13 @@ import java.util.SplittableRandom;
         if (saved.size() != RateMeter.DAY_MINUTES) {
             return;
         }
+
         for (int i = 0; i < RateMeter.DAY_MINUTES; i++) {
             final long minute = minute_ - elapsedMinutes - (RateMeter.DAY_MINUTES - 1 - i);
             if (minute <= minute_ - RateMeter.DAY_MINUTES || minute >= minute_ || saved.get(i) == NONE) {
                 continue;
             }
+
             medians_[slot(minute)] = saved.get(i);
         }
     }
@@ -123,6 +131,7 @@ import java.util.SplittableRandom;
         if (minute <= minute_) {
             return;
         }
+
         medians_[slot(minute_)] = median();
         sampled_ = 0;
         seen_ = 0L;
@@ -130,6 +139,7 @@ import java.util.SplittableRandom;
         for (long m = minute - skipped + 1; m <= minute; m++) {
             medians_[slot(m)] = NONE;
         }
+
         minute_ = minute;
     }
 
@@ -137,8 +147,10 @@ import java.util.SplittableRandom;
         if (sampled_ == 0) {
             return NONE;
         }
+
         final long[] sorted = Arrays.copyOf(samples_, sampled_);
         Arrays.sort(sorted);
+
         return sorted[sampled_ / 2];
     }
 

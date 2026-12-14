@@ -69,6 +69,7 @@ public final class Cidr {
         if (!InetAddresses.isInetAddress(host)) {
             throw new IllegalArgumentException("Not an IP address: " + value);
         }
+
         final byte[] address = InetAddresses.forString(host).getAddress();
         final int maxPrefix = address.length * BITS_PER_BYTE;
         final int prefixLength;
@@ -77,9 +78,11 @@ public final class Cidr {
         } catch (final NumberFormatException e) {
             throw new IllegalArgumentException("Not a prefix length: " + value, e);
         }
+
         if (prefixLength < 0 || prefixLength > maxPrefix) {
             throw new IllegalArgumentException("Prefix length out of range: " + value);
         }
+
         return new Cidr(mask(address, prefixLength), prefixLength);
     }
 
@@ -95,9 +98,11 @@ public final class Cidr {
         if (address.length != IPV4_LENGTH && address.length != IPV6_LENGTH) {
             throw new IllegalArgumentException("Not an IP address: " + address.length + " bytes");
         }
+
         if (prefixLength < 0 || prefixLength > address.length * BITS_PER_BYTE) {
             throw new IllegalArgumentException("Prefix length out of range: " + prefixLength);
         }
+
         return new Cidr(mask(address, prefixLength), prefixLength);
     }
 
@@ -107,6 +112,7 @@ public final class Cidr {
         if (bytes.length != network_.length) {
             return false;
         }
+
         return Arrays.equals(mask(bytes, prefixLength_), network_);
     }
 
@@ -119,41 +125,8 @@ public final class Cidr {
                 && Arrays.equals(mask(network.network_, prefixLength_), network_);
     }
 
-    /**
-     * The IPv4 address an IPv4-mapped IPv6 address ({@code ::ffff:a.b.c.d}) carries, else the
-     * address as it is.
-     */
-    private static byte[] unmapped(
-            final byte[] address) {
-        if (address.length != IPV6_LENGTH) {
-            return address;
-        }
-        for (int i = 0; i < MAPPED_PREFIX_ZEROS; i++) {
-            if (address[i] != 0) {
-                return address;
-            }
-        }
-        if (address[MAPPED_PREFIX_ZEROS] != (byte) BYTE_MASK || address[MAPPED_PREFIX_ZEROS + 1] != (byte) BYTE_MASK) {
-            return address;
-        }
-        final byte[] ipv4 = new byte[IPV4_LENGTH];
-        System.arraycopy(address, IPV6_LENGTH - IPV4_LENGTH, ipv4, 0, IPV4_LENGTH);
-        return ipv4;
-    }
-
     public int prefixLength() {
         return prefixLength_;
-    }
-
-    private static byte[] mask(
-            final byte[] address,
-            final int prefixLength) {
-        final byte[] masked = address.clone();
-        for (int i = 0; i < masked.length; i++) {
-            final int bits = Math.max(0, Math.min(BITS_PER_BYTE, prefixLength - i * BITS_PER_BYTE));
-            masked[i] = (byte) (masked[i] & (BYTE_MASK << (BITS_PER_BYTE - bits)));
-        }
-        return masked;
     }
 
     @Override
@@ -175,6 +148,44 @@ public final class Cidr {
         } catch (final UnknownHostException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * The IPv4 address an IPv4-mapped IPv6 address ({@code ::ffff:a.b.c.d}) carries, else the
+     * address as it is.
+     */
+    private static byte[] unmapped(
+            final byte[] address) {
+        if (address.length != IPV6_LENGTH) {
+            return address;
+        }
+
+        for (int i = 0; i < MAPPED_PREFIX_ZEROS; i++) {
+            if (address[i] != 0) {
+                return address;
+            }
+        }
+
+        if (address[MAPPED_PREFIX_ZEROS] != (byte) BYTE_MASK || address[MAPPED_PREFIX_ZEROS + 1] != (byte) BYTE_MASK) {
+            return address;
+        }
+
+        final byte[] ipv4 = new byte[IPV4_LENGTH];
+        System.arraycopy(address, IPV6_LENGTH - IPV4_LENGTH, ipv4, 0, IPV4_LENGTH);
+
+        return ipv4;
+    }
+
+    private static byte[] mask(
+            final byte[] address,
+            final int prefixLength) {
+        final byte[] masked = address.clone();
+        for (int i = 0; i < masked.length; i++) {
+            final int bits = Math.max(0, Math.min(BITS_PER_BYTE, prefixLength - i * BITS_PER_BYTE));
+            masked[i] = (byte) (masked[i] & (BYTE_MASK << (BITS_PER_BYTE - bits)));
+        }
+
+        return masked;
     }
 
 }

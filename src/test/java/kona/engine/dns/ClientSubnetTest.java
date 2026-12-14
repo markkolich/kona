@@ -40,12 +40,12 @@ public final class ClientSubnetTest {
     private static final byte[] COOKIE = {0, 10, 0, 8, 1, 2, 3, 4, 5, 6, 7, 8};
 
     @Test
-    public void readsAWholeIpv4Address() {
+    public void readsAWholeIpv4AddressTest() {
         assertEquals(InetAddresses.forString("10.77.0.2"), ClientSubnet.address(ecs(1, 32, 0, 10, 77, 0, 2)));
     }
 
     @Test
-    public void readsAWholeIpv6Address() {
+    public void readsAWholeIpv6AddressTest() {
         final int[] option = new int[4 + 16];
         option[0] = 0;
         option[1] = 2;
@@ -55,7 +55,7 @@ public final class ClientSubnetTest {
     }
 
     @Test
-    public void findsItAmongOtherOptions() {
+    public void findsItAmongOtherOptionsTest() {
         assertEquals(InetAddresses.forString("10.77.0.3"),
                 ClientSubnet.address(Bytes.concat(COOKIE, ecs(1, 32, 0, 10, 77, 0, 3), COOKIE)));
     }
@@ -65,7 +65,7 @@ public final class ClientSubnetTest {
      * ambiguous; and anything malformed is ignored.
      */
     @Test
-    public void ignoresAnythingButOneWholeAddress() {
+    public void ignoresAnythingButOneWholeAddressTest() {
         assertNull(ClientSubnet.address(new byte[0]), "no options");
         assertNull(ClientSubnet.address(COOKIE), "no Client Subnet option");
         assertNull(ClientSubnet.address(ecs(1, 24, 0, 10, 77, 0)), "a /24");
@@ -92,6 +92,7 @@ public final class ClientSubnetTest {
         body[2] = sourcePrefix;
         body[3] = scopePrefix;
         System.arraycopy(address, 0, body, 4, address.length);
+
         return option(body);
     }
 
@@ -104,6 +105,7 @@ public final class ClientSubnetTest {
         for (int i = 0; i < body.length; i++) {
             option[4 + i] = (byte) body[i];
         }
+
         return option;
     }
 

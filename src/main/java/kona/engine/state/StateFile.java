@@ -96,12 +96,11 @@ public final class StateFile {
     /**
      * Everything kept, as it was when saved.
      *
-     * @param savedAt when, by the wall clock: what's restored is aged by the time since
-     * @param cache the cache's answers, least recently used first
-     * @param day the last 24 hours, minute by minute
-     * @param upstreams each upstream server's last 24 hours, minute by minute
-     * @param clients each client's history, the one heard from longest ago first
-     * @param queries the query log, oldest first
+     * <p>{@code savedAt}: when, by the wall clock: what's restored is aged by the time since.
+     * {@code cache}: the cache's answers, least recently used first. {@code day}: the last 24
+     * hours, minute by minute. {@code upstreams}: each upstream server's last 24 hours, minute by
+     * minute. {@code clients}: each client's history, the one heard from longest ago first.
+     * {@code queries}: the query log, oldest first.
      */
     public record Snapshot(
             Instant savedAt,
@@ -206,6 +205,7 @@ public final class StateFile {
                 Files.createDirectories(dir);
             }
         }
+
         final Path temp = dir.resolve(TEMP_NAME);
         Files.deleteIfExists(temp);
         if (posix) {
@@ -213,6 +213,7 @@ public final class StateFile {
         } else {
             Files.createFile(temp);
         }
+
         Files.write(temp, WRITER.writeValueAsBytes(toJson(snapshot)), StandardOpenOption.WRITE,
                 StandardOpenOption.TRUNCATE_EXISTING);
         Files.move(temp, dir.resolve(FILE_NAME), StandardCopyOption.REPLACE_EXISTING,
@@ -230,17 +231,21 @@ public final class StateFile {
         if (!Files.isRegularFile(file)) {
             return Optional.empty();
         }
+
         final long size = Files.size(file);
         if (size > MAX_BYTES) {
             throw new IOException("A state file of " + size + " bytes");
         }
+
         final FileJson json = MAPPER.readValue(file.toFile(), FileJson.class);
         if (!FORMAT.equals(json.format())) {
             throw new IOException("Not a Kona state file");
         }
+
         if (json.version() != VERSION) {
             throw new IOException("A state file of version " + json.version() + ", not " + VERSION);
         }
+
         try {
             return Optional.of(fromJson(json));
         } catch (final DateTimeParseException | IllegalArgumentException | NullPointerException e) {
@@ -291,6 +296,7 @@ public final class StateFile {
         final RateMeter.Day restoredDay = new RateMeter.Day(RateMeter.MINUTE_MILLIS, orEmpty(day.here()),
                 orEmpty(day.upstream()), orEmpty(day.blocked()), orEmpty(day.upstreamMicros()),
                 orEmpty(day.fromCache()), orEmpty(day.fromUpstream()), orEmpty(day.fromHosts()));
+
         return new Snapshot(Instant.parse(json.savedAt()),
                 orEmpty(json.cache()).stream().map(StateFile::saved).collect(ImmutableList.toImmutableList()),
                 restoredDay,

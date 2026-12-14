@@ -54,9 +54,9 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void relaysUpstreamsAnswerWithTheClientsIdAndSpelling() throws Exception {
-        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.10"), FakeUpstream.ipv4(300, "192.0.2.11")),
+    public void relaysUpstreamsAnswerWithTheClientsIdAndSpellingTest() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.10"), FakeAnswers.ipv4(300, "192.0.2.11")),
                 ImmutableList.of())));
         final DnsResponse response = udp(TestDns.query(0xBEEF, "WWW.Relay.Example.COM", TestDns.A));
         try {
@@ -67,6 +67,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             response.release();
         }
+
         // Asked in lower case, with an ID of Kona's own.
         final List<FakeUpstream.Query> asked = upstream_.queries();
         assertEquals(1, asked.size());
@@ -79,9 +80,9 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void cachesAnswersAndCountsTheirTtlsDown() throws Exception {
-        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(100, "192.0.2.20")), ImmutableList.of())));
+    public void cachesAnswersAndCountsTheirTtlsDownTest() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(100, "192.0.2.20")), ImmutableList.of())));
         udp(TestDns.query(1, "cached.example.com", TestDns.A)).release();
         Thread.sleep(1_100L);
         final DnsResponse again = udp(TestDns.query(2, "Cached.Example.com", TestDns.A));
@@ -94,6 +95,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             again.release();
         }
+
         assertEquals(1L, upstream_.count("cached.example.com"));
         assertTrue(upstream_.queries().get(0).edns(), "upstream is asked with EDNS all the same");
         assertEquals("cached", lastQuery().path("outcome").asText());
@@ -105,13 +107,14 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             edns.release();
         }
+
         assertEquals(1L, upstream_.count("cached.example.com"));
     }
 
     @Test
-    public void cachesNotFoundForItsSoasNegativeTtl() throws Exception {
-        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NXDOMAIN, false,
-                ImmutableList.of(), ImmutableList.of(FakeUpstream.soa(3600, 60)))));
+    public void cachesNotFoundForItsSoasNegativeTtlTest() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NXDOMAIN, false,
+                ImmutableList.of(), ImmutableList.of(FakeAnswers.soa(3600, 60)))));
         for (int i = 0; i < 3; i++) {
             final DnsResponse response = udp(TestDns.query(10 + i, "missing.example.com", TestDns.A));
             try {
@@ -122,13 +125,14 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
                 response.release();
             }
         }
+
         assertEquals(1L, upstream_.count("missing.example.com"));
     }
 
     @Test
-    public void asksUpstreamOnceForTheSameQuestionAskedAtOnce() throws Exception {
-        upstream_.setBehavior(q -> FakeUpstream.Reply.later(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.30")), ImmutableList.of()), 300L));
+    public void asksUpstreamOnceForTheSameQuestionAskedAtOnceTest() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.later(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.30")), ImmutableList.of()), 300L));
         final Set<Integer> ids = Sets.newConcurrentHashSet();
         try (DatagramSocket socket = TestDns.loopbackSocket()) {
             socket.setSoTimeout(3_000);
@@ -136,22 +140,24 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
                 final byte[] query = TestDns.query(id, "busy.example.com", TestDns.A);
                 socket.send(new DatagramPacket(query, query.length, dnsUdp_));
             }
+
             for (int i = 0; i < 3; i++) {
                 final DatagramPacket packet = new DatagramPacket(new byte[512], 512);
                 socket.receive(packet);
                 ids.add(TestDns.id(packet.getData()));
             }
         }
+
         assertEquals(Set.of(100, 101, 102), ids, "each with its own ID");
         assertEquals(1L, upstream_.count("busy.example.com"));
     }
 
     @Test
-    public void dropsAnswersPointingPublicNamesAtPrivateAddresses() throws Exception {
+    public void dropsAnswersPointingPublicNamesAtPrivateAddressesTest() throws Exception {
         upstream_.setBehavior(q -> {
             final String address = q.name().startsWith("blocked") ? "0.0.0.0" : "192.168.77.200";
-            return FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                    ImmutableList.of(FakeUpstream.ipv4(300, address)), ImmutableList.of()));
+            return FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                    ImmutableList.of(FakeAnswers.ipv4(300, address)), ImmutableList.of()));
         });
         final DnsResponse rebind = udp(TestDns.query(20, "evil.example.com", TestDns.A));
         try {
@@ -160,6 +166,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             rebind.release();
         }
+
         assertEquals("rebind", lastQuery().path("outcome").asText());
 
         // NextDNS blocks names by answering 0.0.0.0: blocked upstream.
@@ -169,6 +176,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             blocked.release();
         }
+
         assertEquals("blocked-upstream", lastQuery().path("outcome").asText());
         // Kept: asked again, it's blocked without asking upstream.
         final DnsResponse again = udp(TestDns.query(23, "blocked.example.com", TestDns.A));
@@ -178,6 +186,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             again.release();
         }
+
         assertEquals("blocked-upstream", lastQuery().path("outcome").asText());
         assertEquals(1L, upstream_.count("blocked.example.com"));
 
@@ -191,11 +200,11 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void asksAgainOverTcpWhenTheAnswerIsTruncated() throws Exception {
+    public void asksAgainOverTcpWhenTheAnswerIsTruncatedTest() throws Exception {
         upstream_.setBehavior(q -> {
-            final List<byte[]> answers = q.tcp() ? ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.40"))
+            final List<byte[]> answers = q.tcp() ? ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.40"))
                     : ImmutableList.of();
-            return FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, !q.tcp(), answers,
+            return FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, !q.tcp(), answers,
                     ImmutableList.of()));
         });
         final DnsResponse response = udp(TestDns.query(30, "big.example.com", TestDns.A));
@@ -205,6 +214,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             response.release();
         }
+
         final List<FakeUpstream.Query> asked = upstream_.queries();
         assertEquals(2, asked.size());
         assertFalse(asked.get(0).tcp());
@@ -212,13 +222,14 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void truncatesAnswersTooBigForTheClient() throws Exception {
+    public void truncatesAnswersTooBigForTheClientTest() throws Exception {
         final ImmutableList.Builder<byte[]> many = ImmutableList.builder();
         for (int i = 0; i < 40; i++) {
-            many.add(FakeUpstream.txt(300, "a long text record to make the answer bigger than 512 bytes " + i));
+            many.add(FakeAnswers.txt(300, "a long text record to make the answer bigger than 512 bytes " + i));
         }
+
         final List<byte[]> records = many.build();
-        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false, records,
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false, records,
                 ImmutableList.of())));
         final DnsResponse udp = udp(TestDns.query(40, "txt.example.com", TestDns.TXT));
         try {
@@ -227,6 +238,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             udp.release();
         }
+
         // The client asks again over TCP, and gets it all, from the cache.
         final DnsResponse tcp = tcp(TestDns.query(41, "txt.example.com", TestDns.TXT));
         try {
@@ -235,29 +247,33 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             tcp.release();
         }
+
         assertEquals(1L, upstream_.count("txt.example.com"));
     }
 
     @Test
-    public void sendsNoMoreThanTheFlagDaySizeOverUdpWhateverTheClientClaims() throws Exception {
+    public void sendsNoMoreThanTheFlagDaySizeOverUdpWhateverTheClientClaimsTest() throws Exception {
         final ImmutableList.Builder<byte[]> many = ImmutableList.builder();
         for (int i = 0; i < 30; i++) {
-            many.add(FakeUpstream.txt(300, "a long text record to make the answer bigger than 1232 bytes " + i));
+            many.add(FakeAnswers.txt(300, "a long text record to make the answer bigger than 1232 bytes " + i));
         }
+
         final List<byte[]> records = many.build();
-        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false, records,
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false, records,
                 ImmutableList.of())));
         // A client (or a forged source) claiming room for 64 KB gets 1232 bytes at most: no use
         // for amplification.
         final byte[] udp = udpRaw(TestDns.ednsQuery(42, "big.example.com", TestDns.TXT, 65_535, false));
         assertTrue(udp.length <= 1232, udp.length + " bytes");
         final DnsResponse truncated = TestDns.decode(udp);
+
         try {
             assertTrue(truncated.isTruncated());
             assertEquals(0, TestDns.answers(truncated).size());
         } finally {
             truncated.release();
         }
+
         final DnsResponse tcp = tcp(TestDns.ednsQuery(43, "big.example.com", TestDns.TXT, 65_535, false));
         try {
             assertFalse(tcp.isTruncated());
@@ -268,14 +284,15 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void passesTheDnssecOkBitUpstreamWithAnOptRecordOfItsOwn() throws Exception {
+    public void passesTheDnssecOkBitUpstreamWithAnOptRecordOfItsOwnTest() throws Exception {
         final AtomicInteger seen = new AtomicInteger();
         upstream_.setBehavior(q -> {
             if (q.edns() && q.dnssecOk()) {
                 seen.incrementAndGet();
             }
-            return FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                    ImmutableList.of(FakeUpstream.ipv4(300, "192.0.2.50")), ImmutableList.of()));
+
+            return FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                    ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.50")), ImmutableList.of()));
         });
         final DnsResponse response = udp(TestDns.ednsQuery(50, "signed.example.com", TestDns.A, 4096, true));
         try {
@@ -284,13 +301,14 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             response.release();
         }
+
         assertEquals(1, seen.get());
     }
 
     @Test
-    public void answersOverTcpToo() throws Exception {
-        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                ImmutableList.of(FakeUpstream.ipv6(300, "2001:db8::60")), ImmutableList.of())));
+    public void answersOverTcpTooTest() throws Exception {
+        upstream_.setBehavior(q -> FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                ImmutableList.of(FakeAnswers.ipv6(300, "2001:db8::60")), ImmutableList.of())));
         final DnsResponse response = tcp(TestDns.query(60, "tcp.example.com", TestDns.AAAA));
         try {
             assertEquals(60, response.id());
@@ -298,6 +316,7 @@ public final class ForwardingEndToEndTest extends AbstractEndToEndTest {
         } finally {
             response.release();
         }
+
         assertEquals("TCP", lastQuery().path("transport").asText());
     }
 

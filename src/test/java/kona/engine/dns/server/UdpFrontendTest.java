@@ -77,21 +77,15 @@ public final class UdpFrontendTest {
         channel_.finishAndReleaseAll();
     }
 
-    private void receive(
-            final byte[] datagram) {
-        channel_.writeInbound(new DatagramPacket(Unpooled.wrappedBuffer(datagram), KONA, LAN_CLIENT));
-        channel_.runPendingTasks();
-    }
-
     @Test
-    public void countsWhatIsNotAQueryAsMalformed() {
+    public void countsWhatIsNotAQueryAsMalformedTest() {
         receive(new byte[] {1, 2, 3});
         assertEquals(1L, resolver_.counters().malformed());
         assertEquals(0L, resolver_.counters().failed());
     }
 
     @Test
-    public void queryHittingABugIsNotMalformedAndTheListenerCarriesOn() {
+    public void queryHittingABugIsNotMalformedAndTheListenerCarriesOnTest() {
         receive(TestDns.query(1, "foobar.example.com", TestDns.A));
         assertEquals(0L, resolver_.counters().malformed());
         assertEquals(1L, resolver_.counters().failed());
@@ -107,6 +101,12 @@ public final class UdpFrontendTest {
             response.release();
             answer.release();
         }
+    }
+
+    private void receive(
+            final byte[] datagram) {
+        channel_.writeInbound(new DatagramPacket(Unpooled.wrappedBuffer(datagram), KONA, LAN_CLIENT));
+        channel_.runPendingTasks();
     }
 
 }

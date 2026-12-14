@@ -65,11 +65,10 @@ public final class ConfigSummary {
     /**
      * One setting.
      *
-     * @param key the full config key, e.g. {@code kona.rules.domain-needed}
-     * @param label what it is, in words
-     * @param value its value, formatted for reading
-     * @param source where the value came from: "default", the config file's name (e.g.
-     *     "kona.conf"), or "system properties"
+     * <p>{@code key} is the full config key, e.g. {@code kona.rules.domain-needed}. {@code label}:
+     * what it is, in words. {@code value}: its value, formatted for reading. {@code source}: where
+     * the value came from: "default", the config file's name (e.g. "kona.conf"), or "system
+     * properties".
      */
     public record Setting(
             String key,
@@ -96,11 +95,14 @@ public final class ConfigSummary {
         sections_ = ImmutableList.of(
                 new Section("Listening", ImmutableList.of(
                         setting("dns.bind", "UDP and TCP on", address(dns.getBind())),
-                        setting("dns.allow", "Networks answered", String.join(", ",
-                                dns.getAllow().stream().map(Object::toString).toList())),
+                        setting("dns.allow", "Networks answered", String.join(", ", dns.getAllow().stream()
+                                .map(Object::toString)
+                                .collect(ImmutableList.toImmutableList()))),
                         setting("dns.client-subnet-from", "Clients named by EDNS Client Subnet from",
                                 dns.getClientSubnetFrom().isEmpty() ? "nobody" : String.join(", ",
-                                        dns.getClientSubnetFrom().stream().map(Object::toString).toList())),
+                                        dns.getClientSubnetFrom().stream()
+                                                .map(Object::toString)
+                                                .collect(ImmutableList.toImmutableList()))),
                         setting("dns.transport", "Socket transport",
                                 dns.isNativeTransport() ? "auto (epoll where available)" : "nio"),
                         setting("dns.tcp.idle-timeout", "Idle TCP connections closed after",
@@ -114,7 +116,8 @@ public final class ConfigSummary {
                                 dns.getHostsReloadInterval().isZero() ? "never" : raw("hosts.reload-interval")))),
                 new Section("Upstream", ImmutableList.of(
                         setting("upstream.servers", "Servers, all asked at once", dns.getUpstreams().stream()
-                                .map(ConfigSummary::address).collect(Collectors.joining(", "))),
+                                .map(ConfigSummary::address)
+                                .collect(Collectors.joining(", "))),
                         setting("upstream.tls-name", "TLS server name",
                                 dns.getUpstreamTlsName().orElse("none: plain DNS")),
                         setting("upstream.timeout", "Gives up after", raw("upstream.timeout")),
@@ -163,6 +166,19 @@ public final class ConfigSummary {
         return sections_;
     }
 
+    /* package */ static String source(
+            final ConfigOrigin origin) {
+        if (DEFAULTS_RESOURCE.equals(origin.resource())) {
+            return DEFAULT;
+        }
+
+        if (origin.filename() != null) {
+            return Path.of(origin.filename()).getFileName().toString();
+        }
+
+        return origin.resource() != null ? origin.resource() : origin.description();
+    }
+
     private Setting setting(
             final String path,
             final String label,
@@ -173,17 +189,6 @@ public final class ConfigSummary {
     private String raw(
             final String path) {
         return config_.getString(path);
-    }
-
-    /* package */ static String source(
-            final ConfigOrigin origin) {
-        if (DEFAULTS_RESOURCE.equals(origin.resource())) {
-            return DEFAULT;
-        }
-        if (origin.filename() != null) {
-            return Path.of(origin.filename()).getFileName().toString();
-        }
-        return origin.resource() != null ? origin.resource() : origin.description();
     }
 
     private static String onOff(

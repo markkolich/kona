@@ -39,19 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public final class ChartsTest {
 
-    private static List<Long> minutes(
-            final int from,
-            final int to,
-            final long each) {
-        final Long[] minutes = Collections.nCopies(RateMeter.DAY_MINUTES, 0L).toArray(new Long[0]);
-        for (int i = from; i < to; i++) {
-            minutes[i] = each;
-        }
-        return ImmutableList.copyOf(minutes);
-    }
-
     @Test
-    public void drawsEverySeriesOnOneScale() {
+    public void drawsEverySeriesOnOneScaleTest() {
         // 30 answered here in the first quarter hour; 15 by upstream in the last minute.
         final List<Long> here = minutes(0, 15, 2L);
         final List<Long> upstream = minutes(RateMeter.DAY_MINUTES - 1, RateMeter.DAY_MINUTES, 15L);
@@ -74,7 +63,7 @@ public final class ChartsTest {
     }
 
     @Test
-    public void drawsUpstreamLatencyOnItsOwnScaleBrokenWhereNothingWasForwarded() {
+    public void drawsUpstreamLatencyOnItsOwnScaleBrokenWhereNothingWasForwardedTest() {
         // 20 ms through the first quarter hour, nothing after until 40 ms in the last.
         final List<Long> latency = minutes(0, RateMeter.DAY_MINUTES, -1L).stream()
                 .collect(ImmutableList.toImmutableList());
@@ -82,6 +71,7 @@ public final class ChartsTest {
         for (int i = 0; i < 15; i++) {
             micros[i] = 20_000L;
         }
+
         micros[RateMeter.DAY_MINUTES - 1] = 40_000L;
         final List<Long> none = minutes(0, 0, 0L);
         final View.Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, none, none, none,
@@ -94,7 +84,7 @@ public final class ChartsTest {
     }
 
     @Test
-    public void drawsAQuietDayFlat() {
+    public void drawsAQuietDayFlatTest() {
         final List<Long> none = minutes(0, 0, 0L);
         final View.Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, none, none, none,
                 minutes(0, RateMeter.DAY_MINUTES, -1L), minutes(0, 0, 0L), minutes(0, 0, 0L),
@@ -102,11 +92,12 @@ public final class ChartsTest {
         for (final String point : day.blocked().split(" ")) {
             assertTrue(point.endsWith(",71.0"), point);
         }
+
         assertEquals("Last 24 hours: 0 queries answered here, 0 by upstream, 0 blocked", day.summary());
     }
 
     @Test
-    public void drawsTheShareAnsweredFromTheCache() {
+    public void drawsTheShareAnsweredFromTheCacheTest() {
         // The first quarter hour, 3 of 4 from the cache; the last hour, all 10 from the cache.
         final List<Long> cached = ImmutableList.<Long>builder().addAll(minutes(0, 15, 3L).subList(0, 15))
                 .addAll(minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60))
@@ -130,7 +121,7 @@ public final class ChartsTest {
     }
 
     @Test
-    public void drawsTheHostsFilesShareBesideTheCaches() {
+    public void drawsTheHostsFilesShareBesideTheCachesTest() {
         // The first quarter hour, 2 a minute from the cache, 1 from the hosts file and 1 by upstream;
         // the last hour, 3 a minute from the hosts file and 1 by upstream.
         final List<Long> hosts = ImmutableList.<Long>builder().addAll(minutes(0, 15, 1L).subList(0, 15))
@@ -158,7 +149,7 @@ public final class ChartsTest {
     }
 
     @Test
-    public void drawsNoShareBeforeAnythingWasAnswered() {
+    public void drawsNoShareBeforeAnythingWasAnsweredTest() {
         final View.CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
                 minutes(0, 0, 0L), minutes(0, 0, 0L), minutes(0, 0, -1L), minutes(0, 0, 0L), minutes(0, 0, 0L),
                 minutes(0, 0, 0L)), Charts.DAY_CHART);
@@ -170,7 +161,7 @@ public final class ChartsTest {
     }
 
     @Test
-    public void drawsEachUpstreamServerOnOneScaleWithItsFailures() {
+    public void drawsEachUpstreamServerOnOneScaleWithItsFailuresTest() {
         // One server 20 ms all day and never failing; the other 40 ms in the last quarter hour only,
         // failing a question in its first quarter hour.
         final UpstreamMeter.Day fast = new UpstreamMeter.Day("192.0.2.53:853", minutes(0, RateMeter.DAY_MINUTES,
@@ -192,12 +183,25 @@ public final class ChartsTest {
         assertTrue(first.line().startsWith("M0.0,43.0 L"), "20 ms is 28 of 70 up: " + first.line());
         assertEquals("", first.failures());
         final View.UpstreamDay second = upstreams.servers().get(1);
+
         assertEquals("server-1", second.name());
         assertEquals("40 ms", second.typical());
         assertEquals("2", second.failed());
         assertEquals("M288.0,15.0 L288.0,15.0", second.line(), "the last point only, 56 of 70 up");
         assertEquals("M0.0,71.0 L0.0,71.0", second.failures(), "a dot at the foot of the first point");
         assertTrue(upstreams.summary().contains("192.0.2.54 40 ms, 2 of 17 questions failed"), upstreams.summary());
+    }
+
+    private static List<Long> minutes(
+            final int from,
+            final int to,
+            final long each) {
+        final Long[] minutes = Collections.nCopies(RateMeter.DAY_MINUTES, 0L).toArray(new Long[0]);
+        for (int i = from; i < to; i++) {
+            minutes[i] = each;
+        }
+
+        return ImmutableList.copyOf(minutes);
     }
 
 }

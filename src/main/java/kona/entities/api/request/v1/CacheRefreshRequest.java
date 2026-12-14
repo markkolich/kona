@@ -29,8 +29,8 @@ package kona.entities.api.request.v1;
 /**
  * What {@code POST /api/v1/cache/refresh} takes, as JSON: {@code {"name": "example.com", "type": "A"}}.
  *
- * @param name the name whose cached answers to ask again
- * @param type their record type, "A" if none
+ * <p>{@code name}: the name whose cached answers to ask again. {@code type}: their record type, "A"
+ * if none.
  */
 public record CacheRefreshRequest(
         String name,

@@ -138,6 +138,7 @@ public final class TestDns {
             writeShort(out, type);
             writeShort(out, dnsClass);
         }
+
         if (udpPayload != null) {
             out.write(0);
             writeShort(out, OPT);
@@ -146,6 +147,7 @@ public final class TestDns {
             writeShort(out, dnssecOk ? 0x8000 : 0);
             writeShort(out, 0);
         }
+
         return out.toByteArray();
     }
 
@@ -159,6 +161,7 @@ public final class TestDns {
                 out.writeBytes(bytes);
             }
         }
+
         out.write(0);
         return out.toByteArray();
     }
@@ -172,6 +175,7 @@ public final class TestDns {
         channel.writeInbound(new DatagramPacket(Unpooled.wrappedBuffer(bytes), SOMEWHERE, SOMEWHERE));
         final DnsResponse response = channel.readInbound();
         channel.finishAndReleaseAll();
+
         return response;
     }
 
@@ -193,6 +197,7 @@ public final class TestDns {
                 answers.add(record.type().name());
             }
         }
+
         return answers.build();
     }
 
@@ -209,6 +214,7 @@ public final class TestDns {
                 return true;
             }
         }
+
         return false;
     }
 
@@ -221,6 +227,14 @@ public final class TestDns {
         return name.endsWith(".") ? name.substring(0, name.length() - 1) : name;
     }
 
+    /**
+     * The ID of a raw message.
+     */
+    public static int id(
+            final byte[] message) {
+        return ByteBuffer.wrap(message).getShort(0) & 0xFFFF;
+    }
+
     private static InetAddress address(
             final byte[] bytes) {
         try {
@@ -228,14 +242,6 @@ public final class TestDns {
         } catch (final UnknownHostException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    /**
-     * The ID of a raw message.
-     */
-    public static int id(
-            final byte[] message) {
-        return ByteBuffer.wrap(message).getShort(0) & 0xFFFF;
     }
 
     private static void writeShort(

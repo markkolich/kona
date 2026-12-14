@@ -40,17 +40,17 @@ import io.netty.channel.FixedRecvByteBufAllocator;
 import io.netty.channel.epoll.EpollChannelOption;
 import io.netty.channel.socket.DatagramChannel;
 import kona.engine.dns.cache.ResponseCache;
-import kona.engine.hosts.EtcHosts;
 import kona.engine.dns.loop.NettyLoop;
-import kona.engine.metrics.QueryLog;
-import kona.engine.metrics.ClientHistory;
-import kona.engine.metrics.RateMeter;
-import kona.engine.metrics.UpstreamMeter;
-import kona.engine.state.StateFile;
 import kona.engine.dns.resolve.Resolver;
 import kona.engine.dns.server.TcpFrontend;
 import kona.engine.dns.server.UdpFrontend;
 import kona.engine.dns.upstream.Forwarder;
+import kona.engine.hosts.EtcHosts;
+import kona.engine.metrics.ClientHistory;
+import kona.engine.metrics.QueryLog;
+import kona.engine.metrics.RateMeter;
+import kona.engine.metrics.UpstreamMeter;
+import kona.engine.state.StateFile;
 import kona.exceptions.KonaException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -111,19 +111,16 @@ public final class DnsServer implements CuracaoComponent {
     private final Channel tcp_;
     private final ScheduledExecutorService background_;
     private final Path stateDir_;
-    private final Instant startedAt_ = Instant.now();
+    private final Instant startedAt_;
 
     private volatile HostsFile hostsFile_;
 
     /**
      * The hosts file as last read.
      *
-     * @param hosts what it holds
-     * @param readAt when it was read
-     * @param millis how long reading it took
-     * @param modified its modification time then, or null if it didn't exist
-     * @param size its size then
-     * @param error why it couldn't be read, or null
+     * <p>{@code hosts}: what it holds. {@code readAt}: when it was read. {@code millis}: how long
+     * reading it took. {@code modified}: its modification time then, or null if it didn't exist.
+     * {@code size}: its size then. {@code error}: why it couldn't be read, or null.
      */
     public record HostsFile(
             EtcHosts hosts,
@@ -138,6 +135,8 @@ public final class DnsServer implements CuracaoComponent {
     @Injectable
     public DnsServer(
             final DnsConfig config) {
+        startedAt_ = Instant.now();
+
         config_ = config;
         loop_ = new NettyLoop("kona-dns", config.isNativeTransport());
         if (config.isNativeTransport() && !loop_.isNativeTransport()) {
@@ -146,6 +145,7 @@ public final class DnsServer implements CuracaoComponent {
         } else {
             LOG.info("Sockets use the {} transport", getTransport());
         }
+
         try {
             hostsFile_ = read(config.getHostsFile());
             upstreamMeter_ = new UpstreamMeter(config.getUpstreams(), NettyLoop.now());
@@ -186,6 +186,7 @@ public final class DnsServer implements CuracaoComponent {
                 // Netty reads into 2 KB by default and would cut a larger datagram short.
                 udp.option(ChannelOption.RECVBUF_ALLOCATOR, new FixedRecvByteBufAllocator(MAX_DATAGRAM));
             }
+
             udp_ = bind("UDP", udp
                     .handler(new ChannelInitializer<DatagramChannel>() {
                         @Override
@@ -210,12 +211,15 @@ public final class DnsServer implements CuracaoComponent {
 
         // Re-reads the hosts file when it changes, and saves the state: one thread for both.
         background_ = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder()
-                .setNameFormat("kona-background").setDaemon(true).build());
+                .setNameFormat("kona-background")
+                .setDaemon(true)
+                .build());
         final Duration interval = config.getHostsReloadInterval();
         if (!interval.isZero() && !interval.isNegative()) {
             background_.scheduleWithFixedDelay(this::reloadIfChanged, interval.toMillis(), interval.toMillis(),
                     TimeUnit.MILLISECONDS);
         }
+
         if (stateDir_ != null) {
             final long every = config.getStateSaveInterval().toMillis();
             background_.scheduleWithFixedDelay(this::save, every, every, TimeUnit.MILLISECONDS);
@@ -227,68 +231,6 @@ public final class DnsServer implements CuracaoComponent {
         final String how = config_.getUpstreamTlsName().map(name -> " over TLS (" + name + ")").orElse(" in plain DNS");
         LOG.info("Answering DNS on {} (UDP) and {} (TCP), with {}; forwarding to {}{}", getUdpAddress(),
                 getTcpAddress(), loop_.getTransport(), config_.getUpstreams(), how);
-    }
-
-    private Channel bind(
-            final String what,
-            final ChannelFuture bound) {
-        if (!bound.isSuccess()) {
-            final Throwable cause = bound.cause();
-            throw new KonaException("Couldn't listen for DNS over " + what + " on " + config_.getBind()
-                    + (config_.getBind().getPort() < PRIVILEGED_PORTS ? " (ports below 1024 need root or "
-                            + "CAP_NET_BIND_SERVICE)" : ""),
-                    cause instanceof Exception exception ? exception : new IllegalStateException(cause));
-        }
-        return bound.channel();
-    }
-
-    /**
-     * Reads the hosts file. A missing or unreadable file leaves an empty one, and Kona carries on
-     * forwarding everything: a broken hosts file mustn't take DNS down for the house.
-     */
-    private static HostsFile read(
-            final Path path) {
-        final long start = System.nanoTime();
-        try {
-            final BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
-            final EtcHosts hosts = EtcHosts.load(path);
-            final long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-            final EtcHosts.Stats stats = hosts.stats();
-            final String skipped = stats.skippedLines() + stats.skippedNames() == 0 ? ""
-                    : "; skipped " + stats.skippedLines() + " lines and " + stats.skippedNames() + " names";
-            LOG.info("Read {} names ({} blocked) from {} in {} ms{}", stats.names(), stats.blockedNames(), path,
-                    millis, skipped);
-            return new HostsFile(hosts, Instant.now(), millis, attributes.lastModifiedTime().toInstant(),
-                    attributes.size(), null);
-        } catch (final NoSuchFileException e) {
-            LOG.warn("No hosts file at {}: forwarding every query", path);
-            return new HostsFile(EtcHosts.empty(path.toString()), Instant.now(), 0L, null, 0L, "doesn't exist");
-        } catch (final IOException e) {
-            LOG.error("Couldn't read the hosts file {}: forwarding every query", path, e);
-            return new HostsFile(EtcHosts.empty(path.toString()), Instant.now(), 0L, null, 0L, e.getMessage());
-        }
-    }
-
-    private void reloadIfChanged() {
-        try {
-            final Path path = config_.getHostsFile();
-            Instant modified = null;
-            long size = 0L;
-            if (Files.exists(path)) {
-                final BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
-                modified = attributes.lastModifiedTime().toInstant();
-                size = attributes.size();
-            }
-            final HostsFile current = hostsFile_;
-            if (Objects.equals(modified, current.modified()) && size == current.size()) {
-                return;
-            }
-            final HostsFile reread = read(path);
-            hostsFile_ = reread;
-            loop_.execute(() -> resolver_.setHosts(reread.hosts()));
-        } catch (final IOException | RuntimeException e) {
-            LOG.error("Failed to check the hosts file for changes", e);
-        }
     }
 
     /**
@@ -402,6 +344,71 @@ public final class DnsServer implements CuracaoComponent {
         }
     }
 
+    private Channel bind(
+            final String what,
+            final ChannelFuture bound) {
+        if (!bound.isSuccess()) {
+            final Throwable cause = bound.cause();
+            throw new KonaException("Couldn't listen for DNS over " + what + " on " + config_.getBind()
+                    + (config_.getBind().getPort() < PRIVILEGED_PORTS ? " (ports below 1024 need root or "
+                            + "CAP_NET_BIND_SERVICE)" : ""),
+                    cause instanceof Exception exception ? exception : new IllegalStateException(cause));
+        }
+
+        return bound.channel();
+    }
+
+    /**
+     * Reads the hosts file. A missing or unreadable file leaves an empty one, and Kona carries on
+     * forwarding everything: a broken hosts file mustn't take DNS down for the house.
+     */
+    private static HostsFile read(
+            final Path path) {
+        final long start = System.nanoTime();
+        try {
+            final BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+            final EtcHosts hosts = EtcHosts.load(path);
+            final long millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            final EtcHosts.Stats stats = hosts.stats();
+            final String skipped = stats.skippedLines() + stats.skippedNames() == 0 ? ""
+                    : "; skipped " + stats.skippedLines() + " lines and " + stats.skippedNames() + " names";
+            LOG.info("Read {} names ({} blocked) from {} in {} ms{}", stats.names(), stats.blockedNames(), path,
+                    millis, skipped);
+            return new HostsFile(hosts, Instant.now(), millis, attributes.lastModifiedTime().toInstant(),
+                    attributes.size(), null);
+        } catch (final NoSuchFileException e) {
+            LOG.warn("No hosts file at {}: forwarding every query", path);
+            return new HostsFile(EtcHosts.empty(path.toString()), Instant.now(), 0L, null, 0L, "doesn't exist");
+        } catch (final IOException e) {
+            LOG.error("Couldn't read the hosts file {}: forwarding every query", path, e);
+            return new HostsFile(EtcHosts.empty(path.toString()), Instant.now(), 0L, null, 0L, e.getMessage());
+        }
+    }
+
+    private void reloadIfChanged() {
+        try {
+            final Path path = config_.getHostsFile();
+            Instant modified = null;
+            long size = 0L;
+            if (Files.exists(path)) {
+                final BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+                modified = attributes.lastModifiedTime().toInstant();
+                size = attributes.size();
+            }
+
+            final HostsFile current = hostsFile_;
+            if (Objects.equals(modified, current.modified()) && size == current.size()) {
+                return;
+            }
+
+            final HostsFile reread = read(path);
+            hostsFile_ = reread;
+            loop_.execute(() -> resolver_.setHosts(reread.hosts()));
+        } catch (final IOException | RuntimeException e) {
+            LOG.error("Failed to check the hosts file for changes", e);
+        }
+    }
+
     /**
      * Puts back the cache, the last 24 hours, the clients and the query log, if kept, each aged by
      * the time since they were saved. Anything wrong with what was kept, and Kona starts afresh.
@@ -410,6 +417,7 @@ public final class DnsServer implements CuracaoComponent {
         if (stateDir_ == null) {
             return;
         }
+
         final long started = System.nanoTime();
         try {
             final Optional<StateFile.Snapshot> saved = StateFile.read(stateDir_);
@@ -417,6 +425,7 @@ public final class DnsServer implements CuracaoComponent {
                 LOG.info("Nothing kept in {}: starting afresh", stateDir_);
                 return;
             }
+
             final StateFile.Snapshot state = saved.get();
             final Instant now = Instant.now();
             final long downMillis = Math.max(0L, Duration.between(state.savedAt(), now).toMillis());
@@ -429,6 +438,7 @@ public final class DnsServer implements CuracaoComponent {
                 upstreamMeter_.restore(state.upstreams(), at, elapsedMinutes);
                 clients_.restore(state.clients(), at, elapsedQuarters);
                 log_.restore(state.queries());
+
                 return restored;
             }, CALL_TIMEOUT_MILLIS);
             final String kept = String.format(Locale.US, "%.1f s", downMillis / 1_000.0);
@@ -448,6 +458,7 @@ public final class DnsServer implements CuracaoComponent {
         if (stateDir_ == null) {
             return;
         }
+
         try {
             final StateFile.Snapshot state = loop_.call(() -> {
                 final long at = NettyLoop.now();

@@ -33,6 +33,7 @@ import curacao.mappers.request.types.body.AbstractInputStreamReaderRequestBodyMa
 import kona.components.KonaJacksonObjectMapper;
 import kona.entities.api.request.v1.CacheRefreshRequest;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.io.InputStreamReader;
 
@@ -52,6 +53,7 @@ public final class CacheRefreshRequestMapper
         objectMapper_ = konaJacksonObjectMapper.getObjectMapper();
     }
 
+    @Nullable
     @Override
     public CacheRefreshRequest resolveWithReader(
             final InputStreamReader reader) {

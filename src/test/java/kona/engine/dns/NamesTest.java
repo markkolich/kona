@@ -39,14 +39,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public final class NamesTest {
 
     @Test
-    public void normalizesAsKonaCompares() {
+    public void normalizesAsKonaComparesTest() {
         assertEquals("www.example.com", Names.normalize("WWW.Example.COM."));
         assertEquals("", Names.normalize("."));
         assertEquals("WWW.Example.COM", Names.asAsked("WWW.Example.COM."));
     }
 
     @Test
-    public void knowsPlainNamesAndDomains() {
+    public void knowsPlainNamesAndDomainsTest() {
         assertTrue(Names.isPlain("printer"));
         assertFalse(Names.isPlain("printer.home.foobar"));
         assertFalse(Names.isPlain(""));
@@ -59,7 +59,7 @@ public final class NamesTest {
     }
 
     @Test
-    public void readsReverseLookups() {
+    public void readsReverseLookupsTest() {
         assertEquals(Optional.of(InetAddresses.forString("192.168.77.10")),
                 Names.reverseAddress("10.77.168.192.in-addr.arpa"));
         assertEquals(Optional.of(InetAddresses.forString("fd00::12")), Names.reverseAddress(
@@ -73,7 +73,7 @@ public final class NamesTest {
     }
 
     @Test
-    public void readsTheNetworkAReverseNameIsAbout() {
+    public void readsTheNetworkAReverseNameIsAboutTest() {
         assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.77.0/24"), false)),
                 Names.reverseNetwork("77.168.192.in-addr.arpa"));
         assertEquals(Optional.of(new Names.ReverseNetwork(Cidr.parse("192.168.77.10/32"), false)),

@@ -48,7 +48,7 @@ public final class AllowListEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void ignoresQueriesFromOtherNetworks() throws Exception {
+    public void ignoresQueriesFromOtherNetworksTest() throws Exception {
         assertFalse(udpAnswers(TestDns.query(1, "foobar.home.foobar", TestDns.A)));
         assertFalse(udpAnswers(TestDns.query(2, "example.com", TestDns.A)));
         assertEquals(0L, upstream_.queries().size());
@@ -57,7 +57,7 @@ public final class AllowListEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void closesTcpConnectionsFromOtherNetworks() throws Exception {
+    public void closesTcpConnectionsFromOtherNetworksTest() throws Exception {
         try (Socket socket = new Socket(dnsTcp_.getAddress(), dnsTcp_.getPort())) {
             socket.setSoTimeout(3_000);
             final byte[] query = TestDns.query(3, "foobar.home.foobar", TestDns.A);
@@ -69,6 +69,7 @@ public final class AllowListEndToEndTest extends AbstractEndToEndTest {
             } catch (final IOException e) {
                 // Already closed.
             }
+
             assertTrue(isClosed(socket), "closed without an answer");
         }
     }

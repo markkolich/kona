@@ -57,7 +57,7 @@ public final class ClientSubnetEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void countsQueriesAsFromTheClientTheForwarderNames() throws Exception {
+    public void countsQueriesAsFromTheClientTheForwarderNamesTest() throws Exception {
         // 192.168.77.11 is "laptop" in the test hosts file.
         final DnsResponse response = udp(withClientSubnet(TestDns.ednsQuery(1, "foobar.home.foobar", TestDns.A, 512,
                 false), 192, 168, 77, 11));
@@ -66,6 +66,7 @@ public final class ClientSubnetEndToEndTest extends AbstractEndToEndTest {
         } finally {
             response.release();
         }
+
         final JsonNode query = lastQuery();
         assertEquals("192.168.77.11", query.path("client").asText());
         assertEquals("laptop", query.path("clientName").asText());
@@ -74,17 +75,18 @@ public final class ClientSubnetEndToEndTest extends AbstractEndToEndTest {
         for (final JsonNode client : getJson("/clients").path("clients")) {
             listed |= "192.168.77.11".equals(client.path("address").asText());
         }
+
         assertTrue(listed, "on the Clients tab");
     }
 
     @Test
-    public void countsQueriesWithoutTheOptionAsTheForwarders() throws Exception {
+    public void countsQueriesWithoutTheOptionAsTheForwardersTest() throws Exception {
         udp(TestDns.ednsQuery(2, "foobar.home.foobar", TestDns.A, 512, false)).release();
         assertEquals("127.0.0.1", lastQuery().path("client").asText());
     }
 
     @Test
-    public void ignoresAPrefixShorterThanAWholeAddress() throws Exception {
+    public void ignoresAPrefixShorterThanAWholeAddressTest() throws Exception {
         udp(withClientSubnet(TestDns.ednsQuery(3, "foobar.home.foobar", TestDns.A, 512, false), 192, 168, 77))
                 .release();
         assertFalse("192.168.77.0".equals(lastQuery().path("client").asText()));
@@ -106,9 +108,11 @@ public final class ClientSubnetEndToEndTest extends AbstractEndToEndTest {
         for (int i = 0; i < address.length; i++) {
             option[8 + i] = (byte) address[i];
         }
+
         final byte[] tagged = Bytes.concat(query, option);
         tagged[query.length - 2] = (byte) (option.length >>> 8);
         tagged[query.length - 1] = (byte) option.length;
+
         return tagged;
     }
 

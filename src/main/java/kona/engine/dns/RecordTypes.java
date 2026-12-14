@@ -101,6 +101,7 @@ public final class RecordTypes {
                 return entry.getKey();
             }
         }
+
         if (upper.startsWith("TYPE")) {
             try {
                 final int type = Integer.parseInt(upper.substring("TYPE".length()));
@@ -109,6 +110,7 @@ public final class RecordTypes {
                 return -1;
             }
         }
+
         return -1;
     }
 

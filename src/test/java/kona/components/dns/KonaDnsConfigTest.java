@@ -42,16 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public final class KonaDnsConfigTest {
 
-    private static KonaDnsConfig config(
-            final String overrides) {
-        return new KonaDnsConfig(ConfigFactory.parseString(overrides)
-                .withFallback(ConfigFactory.parseResources("application.conf"))
-                .resolve()
-                .getConfig("kona"));
-    }
-
     @Test
-    public void readsTheDefaults() {
+    public void readsTheDefaultsTest() {
         final KonaDnsConfig config = config("");
         assertEquals(new InetSocketAddress("127.0.0.1", 1053), config.getBind());
         assertEquals(ImmutableList.of(new InetSocketAddress("1.1.1.1", 53), new InetSocketAddress("1.0.0.1", 53)),
@@ -60,7 +52,7 @@ public final class KonaDnsConfigTest {
     }
 
     @Test
-    public void asksOverTlsOnPort853WithATlsName() {
+    public void asksOverTlsOnPort853WithATlsNameTest() {
         assertTrue(config("").getUpstreamTlsName().isEmpty(), "plain DNS by default");
         final KonaDnsConfig config = config("kona.upstream.servers = [\"192.0.2.53\", \"192.0.2.54:8853\"]\n"
                 + "kona.upstream.tls-name = \" ABC123.dns.example.com \"");
@@ -74,7 +66,7 @@ public final class KonaDnsConfigTest {
     }
 
     @Test
-    public void refusesToForwardToItself() {
+    public void refusesToForwardToItselfTest() {
         assertThrows(KonaException.class, () -> config("kona.dns.bind = \"0.0.0.0:53\"\n"
                 + "kona.upstream.servers = [\"127.0.0.1\"]"));
         assertThrows(KonaException.class, () -> config("kona.dns.bind = \"192.168.77.10:53\"\n"
@@ -85,7 +77,7 @@ public final class KonaDnsConfigTest {
     }
 
     @Test
-    public void refusesNamesAndNonsense() {
+    public void refusesNamesAndNonsenseTest() {
         assertThrows(KonaException.class, () -> config("kona.upstream.servers = [\"dns.example.com\"]"));
         assertThrows(KonaException.class, () -> config("kona.upstream.servers = []"));
         assertThrows(KonaException.class, () -> config("kona.dns.bind = \"127.0.0.1\""), "needs a port");
@@ -95,7 +87,7 @@ public final class KonaDnsConfigTest {
     }
 
     @Test
-    public void keepsReservedDomainsHereUnlessToldNotTo() {
+    public void keepsReservedDomainsHereUnlessToldNotToTest() {
         final List<String> reserved = config("").getRules().reservedDomains();
         assertTrue(reserved.containsAll(ImmutableList.of("local", "lan", "home.arpa", "internal", "resolver.arpa")),
                 reserved.toString());
@@ -105,9 +97,17 @@ public final class KonaDnsConfigTest {
     }
 
     @Test
-    public void normalizesDomains() {
+    public void normalizesDomainsTest() {
         assertEquals(ImmutableList.of("home.foobar"),
                 config("kona.rules.local-domains = [\".Home.Foobar.\"]").getRules().localDomains());
+    }
+
+    private static KonaDnsConfig config(
+            final String overrides) {
+        return new KonaDnsConfig(ConfigFactory.parseString(overrides)
+                .withFallback(ConfigFactory.parseResources("application.conf"))
+                .resolve()
+                .getConfig("kona"));
     }
 
 }

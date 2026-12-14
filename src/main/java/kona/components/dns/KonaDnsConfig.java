@@ -34,10 +34,11 @@ import com.typesafe.config.Config;
 import curacao.annotations.Component;
 import curacao.annotations.Injectable;
 import kona.components.config.KonaConfig;
-import kona.engine.net.Cidr;
 import kona.engine.dns.resolve.Rules;
+import kona.engine.net.Cidr;
 import kona.exceptions.KonaException;
 
+import javax.annotation.Nullable;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
@@ -117,6 +118,7 @@ public final class KonaDnsConfig implements DnsConfig {
             throw new KonaException("'kona.cache.size' must be 0 or more, and 'kona.cache.min-ttl' at most "
                     + "'kona.cache.max-ttl'");
         }
+
         cacheNegative_ = config.getBoolean("cache.negative");
         cacheNoRecordsMinTtl_ = negativeMinTtl(config, "cache.no-records-min-ttl", cacheMaxTtl_);
         cacheNotFoundMinTtl_ = negativeMinTtl(config, "cache.not-found-min-ttl", cacheMaxTtl_);
@@ -125,6 +127,7 @@ public final class KonaDnsConfig implements DnsConfig {
         if (cacheStale_.isNegative()) {
             throw new KonaException("'kona.cache.stale' must be 0 or more");
         }
+
         cacheServeExpired_ = config.getBoolean("cache.serve-expired");
         cachePrefetch_ = config.getBoolean("cache.prefetch");
         rules_ = new Rules(
@@ -155,12 +158,15 @@ public final class KonaDnsConfig implements DnsConfig {
         } catch (final IllegalArgumentException e) {
             throw new KonaException("'kona." + key + "' is not an address: " + value, e);
         }
+
         if (!InetAddresses.isInetAddress(hostAndPort.getHost())) {
             throw new KonaException("'kona." + key + "' must be an IP address, not a name: " + value);
         }
+
         if (!hostAndPort.hasPort() && defaultPort < 0) {
             throw new KonaException("'kona." + key + "' needs a port, e.g. \"127.0.0.1:53\": " + value);
         }
+
         return new InetSocketAddress(InetAddresses.forString(hostAndPort.getHost()),
                 hostAndPort.getPortOrDefault(defaultPort));
     }
@@ -175,6 +181,7 @@ public final class KonaDnsConfig implements DnsConfig {
         if (values.isEmpty() || values.size() > MAX_UPSTREAMS) {
             throw new KonaException("'kona.upstream.servers' must list 1 to " + MAX_UPSTREAMS + " servers");
         }
+
         final ImmutableList.Builder<InetSocketAddress> upstreams = ImmutableList.builder();
         for (final String value : values) {
             final InetSocketAddress upstream = socketAddress("upstream.servers", value, defaultPort);
@@ -182,118 +189,31 @@ public final class KonaDnsConfig implements DnsConfig {
                 throw new KonaException("'kona.upstream.servers' has " + value + ", which is Kona itself "
                         + "(kona.dns.bind): queries would go round in circles");
             }
+
             upstreams.add(upstream);
         }
+
         return upstreams.build();
     }
 
     /**
      * The name every upstream's TLS certificate must have, sent as SNI too; null for none (plain DNS).
      */
+    @Nullable
     /* package */ static String tlsName(
             final String value) {
         final String name = value.trim().toLowerCase(Locale.ROOT);
         if (name.isEmpty()) {
             return null;
         }
+
         if (InetAddresses.isInetAddress(name) || name.endsWith(".") || !InternetDomainName.isValid(name)
                 || !name.contains(".")) {
             throw new KonaException("'kona.upstream.tls-name' must be a host name, e.g. "
                     + "\"abc123.dns.nextdns.io\": " + value);
         }
+
         return name;
-    }
-
-    private static boolean isItself(
-            final InetSocketAddress upstream,
-            final InetSocketAddress bind) {
-        if (upstream.getPort() != bind.getPort()) {
-            return false;
-        }
-        final InetAddress address = upstream.getAddress();
-        if (address.equals(bind.getAddress())) {
-            return true;
-        }
-        if (!bind.getAddress().isAnyLocalAddress()) {
-            return false;
-        }
-        try {
-            return address.isLoopbackAddress() || address.isAnyLocalAddress()
-                    || NetworkInterface.getByInetAddress(address) != null;
-        } catch (final SocketException e) {
-            return false;
-        }
-    }
-
-    private static List<Cidr> cidrs(
-            final String key,
-            final List<String> values) {
-        final ImmutableList.Builder<Cidr> cidrs = ImmutableList.builder();
-        for (final String value : values) {
-            try {
-                cidrs.add(Cidr.parse(value));
-            } catch (final IllegalArgumentException e) {
-                throw new KonaException("'kona." + key + "' has an invalid network: " + value, e);
-            }
-        }
-        return cidrs.build();
-    }
-
-    private static List<String> domains(
-            final String key,
-            final List<String> values) {
-        final ImmutableList.Builder<String> domains = ImmutableList.builder();
-        for (final String value : values) {
-            String domain = value.trim().toLowerCase(Locale.ROOT);
-            domain = domain.startsWith(".") ? domain.substring(1) : domain;
-            domain = domain.endsWith(".") ? domain.substring(0, domain.length() - 1) : domain;
-            if (domain.isEmpty()) {
-                throw new KonaException("'kona." + key + "' has an empty domain");
-            }
-            domains.add(domain);
-        }
-        return domains.build();
-    }
-
-    private static boolean transport(
-            final String value) {
-        return switch (value.trim().toLowerCase(Locale.ROOT)) {
-            case "auto" -> true;
-            case "nio" -> false;
-            default -> throw new KonaException("'kona.dns.transport' must be \"auto\" or \"nio\": " + value);
-        };
-    }
-
-    private static Duration positive(
-            final String key,
-            final Duration value) {
-        if (value.isNegative() || value.isZero()) {
-            throw new KonaException("'kona." + key + "' must be more than zero");
-        }
-        return value;
-    }
-
-    /**
-     * A negative answer's least lifetime: 0 or more, at most {@code maxTtl}.
-     */
-    private static Duration negativeMinTtl(
-            final Config config,
-            final String key,
-            final Duration maxTtl) {
-        final Duration value = config.getDuration(key);
-        if (value.isNegative() || value.compareTo(maxTtl) > 0) {
-            throw new KonaException("'kona." + key + "' must be 0 or more, and at most 'kona.cache.max-ttl'");
-        }
-        return value;
-    }
-
-    private static int atLeastOne(
-            final String key,
-            final int value) {
-        if (value < 1) {
-            throw new KonaException("'kona." + key + "' must be 1 or more");
-        }
-        return value;
     }
 
     @Override
@@ -429,6 +349,107 @@ public final class KonaDnsConfig implements DnsConfig {
     @Override
     public Duration getStateSaveInterval() {
         return stateSaveInterval_;
+    }
+
+    private static boolean isItself(
+            final InetSocketAddress upstream,
+            final InetSocketAddress bind) {
+        if (upstream.getPort() != bind.getPort()) {
+            return false;
+        }
+
+        final InetAddress address = upstream.getAddress();
+        if (address.equals(bind.getAddress())) {
+            return true;
+        }
+
+        if (!bind.getAddress().isAnyLocalAddress()) {
+            return false;
+        }
+
+        try {
+            return address.isLoopbackAddress() || address.isAnyLocalAddress()
+                    || NetworkInterface.getByInetAddress(address) != null;
+        } catch (final SocketException e) {
+            return false;
+        }
+    }
+
+    private static List<Cidr> cidrs(
+            final String key,
+            final List<String> values) {
+        final ImmutableList.Builder<Cidr> cidrs = ImmutableList.builder();
+        for (final String value : values) {
+            try {
+                cidrs.add(Cidr.parse(value));
+            } catch (final IllegalArgumentException e) {
+                throw new KonaException("'kona." + key + "' has an invalid network: " + value, e);
+            }
+        }
+
+        return cidrs.build();
+    }
+
+    private static List<String> domains(
+            final String key,
+            final List<String> values) {
+        final ImmutableList.Builder<String> domains = ImmutableList.builder();
+        for (final String value : values) {
+            String domain = value.trim().toLowerCase(Locale.ROOT);
+            domain = domain.startsWith(".") ? domain.substring(1) : domain;
+            domain = domain.endsWith(".") ? domain.substring(0, domain.length() - 1) : domain;
+            if (domain.isEmpty()) {
+                throw new KonaException("'kona." + key + "' has an empty domain");
+            }
+
+            domains.add(domain);
+        }
+
+        return domains.build();
+    }
+
+    private static boolean transport(
+            final String value) {
+        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "auto" -> true;
+            case "nio" -> false;
+            default -> throw new KonaException("'kona.dns.transport' must be \"auto\" or \"nio\": " + value);
+        };
+    }
+
+    private static Duration positive(
+            final String key,
+            final Duration value) {
+        if (value.isNegative() || value.isZero()) {
+            throw new KonaException("'kona." + key + "' must be more than zero");
+        }
+
+        return value;
+    }
+
+    /**
+     * A negative answer's least lifetime: 0 or more, at most {@code maxTtl}.
+     */
+    private static Duration negativeMinTtl(
+            final Config config,
+            final String key,
+            final Duration maxTtl) {
+        final Duration value = config.getDuration(key);
+        if (value.isNegative() || value.compareTo(maxTtl) > 0) {
+            throw new KonaException("'kona." + key + "' must be 0 or more, and at most 'kona.cache.max-ttl'");
+        }
+
+        return value;
+    }
+
+    private static int atLeastOne(
+            final String key,
+            final int value) {
+        if (value < 1) {
+            throw new KonaException("'kona." + key + "' must be 1 or more");
+        }
+
+        return value;
     }
 
 }

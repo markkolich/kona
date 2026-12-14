@@ -137,10 +137,12 @@ public final class Dashboard extends AbstractApiController {
         if (StringUtils.isBlank(name) || !Names.isValid(Names.normalize(name.trim()))) {
             return status(SC_BAD_REQUEST, new StatusResponse.Error("Give a name to look up, e.g. ?name=example.com"));
         }
+
         final int recordType = StringUtils.isBlank(type) ? RecordTypes.A : RecordTypes.parse(type);
         if (recordType < 0) {
             return status(SC_BAD_REQUEST, new StatusResponse.Error("Not a record type: " + type));
         }
+
         return ok(views_.lookup(name, recordType));
     }
 
@@ -162,6 +164,7 @@ public final class Dashboard extends AbstractApiController {
         if (client.isEmpty()) {
             return status(SC_NOT_FOUND, new StatusResponse.Error("No queries from " + address + " since Kona started"));
         }
+
         return ok(client.get());
     }
 
@@ -182,6 +185,7 @@ public final class Dashboard extends AbstractApiController {
         if (which.isEmpty()) {
             return status(SC_BAD_REQUEST, new StatusResponse.Error("Show all, answers, blocked, negative or expired"));
         }
+
         return ok(views_.cache(filter, which.get(), limit == null ? DEFAULT_CACHE_ENTRIES : limit));
     }
 
@@ -200,21 +204,25 @@ public final class Dashboard extends AbstractApiController {
             return status(SC_UNSUPPORTED_MEDIA_TYPE, new StatusResponse.Error("Send JSON: "
                     + "{\"name\": \"example.com\", \"type\": \"A\"}"));
         }
+
         if (request == null || StringUtils.isBlank(request.name())
                 || !Names.isValid(Names.normalize(request.name().trim()))) {
             return status(SC_BAD_REQUEST, new StatusResponse.Error("Give a name to refresh, e.g. "
                     + "{\"name\": \"example.com\", \"type\": \"A\"}"));
         }
+
         final int type = StringUtils.isBlank(request.type()) ? RecordTypes.A : RecordTypes.parse(request.type());
         if (type < 0) {
             return status(SC_BAD_REQUEST, new StatusResponse.Error("Not a record type: " + request.type()));
         }
+
         final String name = Names.normalize(request.name().trim());
         final int refreshed = views_.refresh(name, type);
         if (refreshed == 0) {
             return status(SC_NOT_FOUND, new StatusResponse.Error("No " + RecordTypes.name(type) + " answer for "
                     + name + " in the cache"));
         }
+
         return ok(new StatusResponse.Refreshed(name, RecordTypes.name(type), refreshed));
     }
 
@@ -229,6 +237,7 @@ public final class Dashboard extends AbstractApiController {
         if (contentType == null) {
             return false;
         }
+
         try {
             return MediaType.parse(contentType).withoutParameters().equals(MediaType.JSON_UTF_8.withoutParameters());
         } catch (final IllegalArgumentException e) {

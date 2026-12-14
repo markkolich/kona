@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public final class EtcHostsTest {
 
     @Test
-    public void readsAHostsFile() throws Exception {
+    public void readsAHostsFileTest() throws Exception {
         final EtcHosts hosts = EtcHosts.load(Paths.get("src/test/resources/etc-hosts-test.txt"));
         final EtcHosts.Entry foobar = hosts.lookup("foobar.home.foobar").orElseThrow();
         assertEquals(ImmutableList.of(InetAddresses.forString("192.168.77.10")), foobar.addresses());
@@ -64,7 +64,7 @@ public final class EtcHostsTest {
     }
 
     @Test
-    public void answersReverseLookupsWithTheFirstName() {
+    public void answersReverseLookupsWithTheFirstNameTest() {
         final EtcHosts hosts = EtcHosts.parse("test", "127.0.0.1 localhost\n127.0.0.1 localhost.localdomain local\n"
                 + "192.168.77.10 foobar.home.foobar foobar\n");
         assertEquals(Optional.of("localhost"), hosts.nameOf(InetAddresses.forString("127.0.0.1")));
@@ -74,14 +74,14 @@ public final class EtcHostsTest {
     }
 
     @Test
-    public void sharesOneEntryAmongBlockedNames() {
+    public void sharesOneEntryAmongBlockedNamesTest() {
         final EtcHosts hosts = EtcHosts.parse("test", "0.0.0.0 a.example.com\n0.0.0.0 b.example.com\n");
         assertTrue(hosts.lookup("a.example.com").orElseThrow() == hosts.lookup("b.example.com").orElseThrow());
         assertEquals(2, hosts.stats().blockedNames());
     }
 
     @Test
-    public void skipsZonedAndMalformedAddresses() {
+    public void skipsZonedAndMalformedAddressesTest() {
         final EtcHosts hosts = EtcHosts.parse("test", "fe80::1%lo0 zoned\n1.2.3 short\n\t  \n# only a comment\n");
         assertEquals(0, hosts.stats().names());
         assertEquals(2, hosts.stats().skippedLines());

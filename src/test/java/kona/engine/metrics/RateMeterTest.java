@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public final class RateMeterTest {
 
     @Test
-    public void countsEachCompleteSecondBySeries() {
+    public void countsEachCompleteSecondBySeriesTest() {
         final RateMeter meter = new RateMeter(10_000L);
         meter.add(10_100L, Outcome.HOSTS);
         meter.add(10_200L, Outcome.CACHED);
@@ -47,6 +47,7 @@ public final class RateMeterTest {
         assertEquals(11L, live.second(), "the newest complete second");
         assertEquals(RateMeter.LIVE_SECONDS, live.here().size());
         final int last = RateMeter.LIVE_SECONDS - 1;
+
         assertEquals(2L, live.here().get(last - 1));
         assertEquals(1L, live.upstream().get(last - 1));
         assertEquals(2L, live.blocked().get(last));
@@ -55,7 +56,7 @@ public final class RateMeterTest {
     }
 
     @Test
-    public void keepsEachMinuteOfTheLastDayBySeries() {
+    public void keepsEachMinuteOfTheLastDayBySeriesTest() {
         final RateMeter meter = new RateMeter(0L);
         meter.add(1_000L, Outcome.HOSTS);
         meter.add(2_000L, Outcome.FORWARDED);
@@ -64,6 +65,7 @@ public final class RateMeterTest {
         final RateMeter.Day day = meter.day(90_000L);
         assertEquals(RateMeter.DAY_MINUTES, day.here().size());
         final int last = RateMeter.DAY_MINUTES - 1;
+
         assertEquals(1L, day.here().get(last - 1), "the minute before");
         assertEquals(1L, day.upstream().get(last - 1));
         assertEquals(1L, day.here().get(last), "the minute under way");
@@ -80,11 +82,12 @@ public final class RateMeterTest {
     }
 
     @Test
-    public void keepsEachMinutesMedianUpstreamRoundTrip() {
+    public void keepsEachMinutesMedianUpstreamRoundTripTest() {
         final RateMeter meter = new RateMeter(0L);
         for (final long micros : new long[] {30_000L, 10_000L, 20_000L}) {
             meter.upstreamLatency(1_000L, micros);
         }
+
         meter.upstreamLatency(61_000L, 50_000L);
         final List<Long> latency = meter.day(90_000L).upstreamMicros();
         final int last = RateMeter.DAY_MINUTES - 1;
@@ -97,17 +100,18 @@ public final class RateMeterTest {
     }
 
     @Test
-    public void samplesABusyMinutesRoundTripsWithoutGrowing() {
+    public void samplesABusyMinutesRoundTripsWithoutGrowingTest() {
         final RateMeter meter = new RateMeter(0L);
         // Ten times the samples kept, all 5 ms but for a few slow ones: the median stays 5 ms.
         for (int i = 0; i < RateMeter.MAX_SAMPLES_PER_MINUTE * 10; i++) {
             meter.upstreamLatency(1_000L, i % 100 == 0 ? 900_000L : 5_000L);
         }
+
         assertEquals(5_000L, meter.day(1_000L).upstreamMicros().get(RateMeter.DAY_MINUTES - 1));
     }
 
     @Test
-    public void restoresTheDayMovedOnByTheMinutesDown() {
+    public void restoresTheDayMovedOnByTheMinutesDownTest() {
         final RateMeter before = new RateMeter(0L);
         before.add(1_000L, Outcome.FORWARDED);
         before.upstreamLatency(1_000L, 25_000L);
@@ -133,7 +137,7 @@ public final class RateMeterTest {
     }
 
     @Test
-    public void restoresWhatAnOlderKonaSavedWithoutTheCacheCounts() {
+    public void restoresWhatAnOlderKonaSavedWithoutTheCacheCountsTest() {
         final RateMeter before = new RateMeter(0L);
         before.add(1_000L, Outcome.FORWARDED);
         before.upstreamLatency(1_000L, 25_000L);
@@ -143,6 +147,7 @@ public final class RateMeterTest {
         final RateMeter after = new RateMeter(7_000_000L);
         after.restore(older, 7_000_000L, 0L);
         final RateMeter.Day day = after.day(7_000_000L);
+
         assertEquals(1L, day.upstream().get(RateMeter.DAY_MINUTES - 2), "the rest is still put back");
         assertEquals(25_000L, day.upstreamMicros().get(RateMeter.DAY_MINUTES - 2));
         assertTrue(day.fromCache().stream().allMatch(c -> c == 0L));
@@ -150,7 +155,7 @@ public final class RateMeterTest {
     }
 
     @Test
-    public void countsWhatTheCacheAndTheHostsFileAnsweredEachMinuteAndForgetsIt() {
+    public void countsWhatTheCacheAndTheHostsFileAnsweredEachMinuteAndForgetsItTest() {
         final RateMeter meter = new RateMeter(0L);
         meter.answered(1_000L, true);
         meter.answered(2_000L, true);
@@ -167,12 +172,13 @@ public final class RateMeterTest {
         assertEquals(1L, day.fromHosts().get(last - 1), "only what the hosts file answered, not blocked");
         assertEquals(RateMeter.DAY_MINUTES, day.fromCache().size());
         final RateMeter.Day dayLater = meter.day(61_000L + RateMeter.DAY_MINUTES * RateMeter.MINUTE_MILLIS);
+
         assertTrue(dayLater.fromCache().stream().allMatch(c -> c == 0L), "a day later, gone");
         assertTrue(dayLater.fromHosts().stream().allMatch(c -> c == 0L));
     }
 
     @Test
-    public void forgetsSecondsThatHavePassed() {
+    public void forgetsSecondsThatHavePassedTest() {
         final RateMeter meter = new RateMeter(0L);
         meter.add(100L, Outcome.FORWARDED);
         assertEquals(1L, meter.snapshot(1_000L).lastMinute());

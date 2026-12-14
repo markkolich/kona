@@ -58,13 +58,12 @@ public final class CachePageEndToEndTest extends AbstractEndToEndTest {
     public void cacheFour() throws Exception {
         upstream_.setBehavior(q -> {
             if (q.name().startsWith("missing")) {
-                return FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NXDOMAIN, false, ImmutableList.of(),
-                        ImmutableList.of(FakeUpstream.soa(3600, 60))));
+                return FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NXDOMAIN, false, ImmutableList.of(),
+                        ImmutableList.of(FakeAnswers.soa(3600, 60))));
             }
-            final String address = q.name().startsWith("blocked") ? "0.0.0.0"
-                    : q.name().startsWith("rebind") ? "192.168.77.200" : "192.0.2.7";
-            return FakeUpstream.Reply.now(FakeUpstream.answer(q, TestDns.NOERROR, false,
-                    ImmutableList.of(FakeUpstream.ipv4(300, address)), ImmutableList.of()));
+
+            return FakeUpstream.Reply.now(FakeAnswers.answer(q, TestDns.NOERROR, false,
+                    ImmutableList.of(FakeAnswers.ipv4(300, addressOf(q.name()))), ImmutableList.of()));
         });
         for (final String name : ImmutableList.of("foobar.example.com", "blocked.example.com",
                 "rebind.example.com", "missing.example.com")) {
@@ -73,13 +72,14 @@ public final class CachePageEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void listsEveryAnswerHeldAndWhatItIs() throws Exception {
+    public void listsEveryAnswerHeldAndWhatItIsTest() throws Exception {
         final JsonNode cache = getJson("/cache");
         assertEquals(4, cache.path("held").asInt());
         assertEquals(4, cache.path("matched").asInt());
         final ImmutableList.Builder<String> tiles = ImmutableList.builder();
         cache.path("tiles").forEach(tile -> tiles.add(tile.path("label").asText()));
         assertEquals(ImmutableList.of("Answers held", "Blocked upstream", "Not found", "Expired"), tiles.build());
+
         // Blocked as the "blocked" choice lists them: blocked upstream and rebinding.
         final JsonNode blockedTile = cache.path("tiles").get(1);
         assertEquals("2", blockedTile.path("value").asText());
@@ -108,7 +108,7 @@ public final class CachePageEndToEndTest extends AbstractEndToEndTest {
     }
 
     @Test
-    public void filtersByNameOrAnswerAndByKind() throws Exception {
+    public void filtersByNameOrAnswerAndByKindTest() throws Exception {
         assertEquals(ImmutableList.of("foobar.example.com"), names(getJson("/cache?filter=192.0.2.7")), "by answer");
         assertEquals(ImmutableList.of("missing.example.com"), names(getJson("/cache?filter=MISSING")), "by name");
         assertEquals(ImmutableSet.of("blocked.example.com", "rebind.example.com"),
@@ -126,6 +126,7 @@ public final class CachePageEndToEndTest extends AbstractEndToEndTest {
             final JsonNode cache) {
         final Map<String, JsonNode> byName = Maps.newHashMap();
         cache.path("entries").forEach(e -> byName.put(e.path("name").asText(), e));
+
         return byName;
     }
 
@@ -133,7 +134,23 @@ public final class CachePageEndToEndTest extends AbstractEndToEndTest {
             final JsonNode cache) {
         final ImmutableList.Builder<String> names = ImmutableList.builder();
         cache.path("entries").forEach(e -> names.add(e.path("name").asText()));
+
         return names.build();
+    }
+
+    /**
+     * What upstream answers {@code name} with: a block, a private address (rebind), or a public
+     * address.
+     */
+    private static String addressOf(
+            final String name) {
+        if (name.startsWith("blocked")) {
+            return "0.0.0.0";
+        } else if (name.startsWith("rebind")) {
+            return "192.168.77.200";
+        }
+
+        return "192.0.2.7";
     }
 
 }
