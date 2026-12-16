@@ -27,6 +27,7 @@
 package kona.components.dns;
 
 import com.google.common.collect.ImmutableList;
+import com.typesafe.config.Config;
 import com.typesafe.config.ConfigFactory;
 import io.netty.handler.codec.dns.DnsResponse;
 import kona.FakeAnswers;
@@ -109,16 +110,19 @@ public final class StateAcrossRestartsTest {
                 "upstream.servers = [\"" + upstream.address() + "\"]",
                 "state.dir = \"" + stateDir + "\"",
                 "state.save-interval = 1h");
-        return new KonaDnsConfig(ConfigFactory.parseString(overrides)
+        final Config config = ConfigFactory.parseString(overrides)
                 .withFallback(ConfigFactory.parseResources("application.conf").getConfig("kona"))
-                .resolve());
+                .resolve();
+
+        return new KonaDnsConfig(config);
     }
 
     private static List<String> ask(
             final DnsServer dns,
             final int id,
             final String name) throws IOException {
-        final InetSocketAddress server = new InetSocketAddress("127.0.0.1", dns.getUdpAddress().getPort());
+        final int port = dns.getUdpAddress().getPort();
+        final InetSocketAddress server = new InetSocketAddress("127.0.0.1", port);
         try (DatagramSocket socket = TestDns.loopbackSocket()) {
             socket.setSoTimeout(3_000);
             final byte[] query = TestDns.query(id, name, TestDns.A);

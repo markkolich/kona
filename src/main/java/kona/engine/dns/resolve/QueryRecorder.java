@@ -129,12 +129,14 @@ import java.util.function.LongSupplier;
         }
 
         // Only clients that are answered: anyone else could fill it with forged addresses.
-        if (isAllowed(request.client().getAddress())) {
+        final InetAddress clientAddress = request.client().getAddress();
+        if (isAllowed(clientAddress)) {
             clients_.add(now, at, client, outcome);
         }
 
         final String name = request.name() == null ? "" : Names.normalize(request.name());
-        log_.add(new QueryLog.Query(at, client, request.transport().name(),
+        final String transport = request.transport().name();
+        log_.add(new QueryLog.Query(at, client, transport,
                 name.isEmpty() && request.name() != null ? "." : name, RecordTypes.name(request.type()), outcome,
                 rcode, answers, upstream, micros, detail));
     }

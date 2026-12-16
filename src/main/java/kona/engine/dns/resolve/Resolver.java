@@ -328,7 +328,8 @@ public final class Resolver {
             udp_++;
         }
 
-        if (!isAllowed(request.client().getAddress())) {
+        final InetAddress clientAddress = request.client().getAddress();
+        if (!isAllowed(clientAddress)) {
             // Not answered at all, as dnsmasq ignores queries from other networks: no reflection.
             recorder_.record(request, Outcome.REFUSED, "", ImmutableList.of(), null, "not from an allowed network");
             return;
@@ -362,9 +363,11 @@ public final class Resolver {
 
         final Optional<Local> local = local(name, request.type());
         if (local.isPresent()) {
-            reply.answer(local.get().answer());
-            recorder_.record(request, local.get().outcome(), Rcodes.name(local.get().answer().rcode()),
-                    summaries(local.get().answer()), null, local.get().detail());
+            final Local found = local.get();
+            final Answer answer = found.answer();
+            reply.answer(answer);
+            recorder_.record(request, found.outcome(), Rcodes.name(answer.rcode()), summaries(answer), null,
+                    found.detail());
             return;
         }
 

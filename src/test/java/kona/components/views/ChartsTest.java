@@ -99,9 +99,12 @@ public final class ChartsTest {
     @Test
     public void drawsTheShareAnsweredFromTheCacheTest() {
         // The first quarter hour, 3 of 4 from the cache; the last hour, all 10 from the cache.
-        final List<Long> cached = ImmutableList.<Long>builder().addAll(minutes(0, 15, 3L).subList(0, 15))
-                .addAll(minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60))
-                .addAll(minutes(0, 60, 10L).subList(0, 60))
+        final List<Long> firstQuarter = minutes(0, 15, 3L).subList(0, 15);
+        final List<Long> quiet = minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60);
+        final List<Long> lastHour = minutes(0, 60, 10L).subList(0, 60);
+        final List<Long> cached = ImmutableList.<Long>builder().addAll(firstQuarter)
+                .addAll(quiet)
+                .addAll(lastHour)
                 .build();
         final List<Long> upstream = minutes(0, 15, 1L);
         final View.CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
@@ -124,13 +127,17 @@ public final class ChartsTest {
     public void drawsTheHostsFilesShareBesideTheCachesTest() {
         // The first quarter hour, 2 a minute from the cache, 1 from the hosts file and 1 by upstream;
         // the last hour, 3 a minute from the hosts file and 1 by upstream.
-        final List<Long> hosts = ImmutableList.<Long>builder().addAll(minutes(0, 15, 1L).subList(0, 15))
-                .addAll(minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60))
-                .addAll(minutes(0, 60, 3L).subList(0, 60))
+        final List<Long> firstQuarter = minutes(0, 15, 1L).subList(0, 15);
+        final List<Long> quiet = minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60);
+        final List<Long> hostsLastHour = minutes(0, 60, 3L).subList(0, 60);
+        final List<Long> upstreamLastHour = minutes(0, 60, 1L).subList(0, 60);
+        final List<Long> hosts = ImmutableList.<Long>builder().addAll(firstQuarter)
+                .addAll(quiet)
+                .addAll(hostsLastHour)
                 .build();
-        final List<Long> upstream = ImmutableList.<Long>builder().addAll(minutes(0, 15, 1L).subList(0, 15))
-                .addAll(minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60))
-                .addAll(minutes(0, 60, 1L).subList(0, 60))
+        final List<Long> upstream = ImmutableList.<Long>builder().addAll(firstQuarter)
+                .addAll(quiet)
+                .addAll(upstreamLastHour)
                 .build();
         final View.CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
                 minutes(0, 0, 0L), minutes(0, 0, 0L), minutes(0, 0, -1L), minutes(0, 15, 2L), upstream, hosts),

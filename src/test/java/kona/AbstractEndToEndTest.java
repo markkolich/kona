@@ -137,7 +137,8 @@ public abstract class AbstractEndToEndTest {
         systemProperties_.put("kona.hosts.file", hostsFile_.toString());
         for (int i = 0; i < upstreams_.size(); i++) {
             // Typesafe Config reads keys numbered from 0 as a list.
-            systemProperties_.put("kona.upstream.servers." + i, upstreams_.get(i).address());
+            final FakeUpstream upstream = upstreams_.get(i);
+            systemProperties_.put("kona.upstream.servers." + i, upstream.address());
         }
 
         systemProperties_.forEach(System::setProperty);
@@ -151,8 +152,8 @@ public abstract class AbstractEndToEndTest {
         apiBaseUri_ = "http://127.0.0.1:" + httpPort + "/kona/api/v1";
 
         final JsonNode status = getJson("/status");
-        dnsUdp_ = toAddress(status.path("udp").asText());
-        dnsTcp_ = toAddress(status.path("tcp").asText());
+        dnsUdp_ = toAddress(text(status, "udp"));
+        dnsTcp_ = toAddress(text(status, "tcp"));
     }
 
     @BeforeEach
@@ -299,6 +300,16 @@ public abstract class AbstractEndToEndTest {
     protected JsonNode lastQuery() throws Exception {
         final JsonNode queries = getJson("/queries?limit=1").path("queries");
         return queries.get(queries.size() - 1);
+    }
+
+    /**
+     * The text of {@code node}'s {@code field}, or "" if it has none.
+     */
+    protected static String text(
+            final JsonNode node,
+            final String field) {
+        final JsonNode value = node.path(field);
+        return value.asText();
     }
 
     private static InetSocketAddress toAddress(

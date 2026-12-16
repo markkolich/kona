@@ -77,7 +77,7 @@ public final class CachePageEndToEndTest extends AbstractEndToEndTest {
         assertEquals(4, cache.path("held").asInt());
         assertEquals(4, cache.path("matched").asInt());
         final ImmutableList.Builder<String> tiles = ImmutableList.builder();
-        cache.path("tiles").forEach(tile -> tiles.add(tile.path("label").asText()));
+        cache.path("tiles").forEach(tile -> tiles.add(text(tile, "label")));
         assertEquals(ImmutableList.of("Answers held", "Blocked upstream", "Not found", "Expired"), tiles.build());
 
         // Blocked as the "blocked" choice lists them: blocked upstream and rebinding.
@@ -125,7 +125,7 @@ public final class CachePageEndToEndTest extends AbstractEndToEndTest {
     private static Map<String, JsonNode> byName(
             final JsonNode cache) {
         final Map<String, JsonNode> byName = Maps.newHashMap();
-        cache.path("entries").forEach(e -> byName.put(e.path("name").asText(), e));
+        cache.path("entries").forEach(e -> byName.put(text(e, "name"), e));
 
         return byName;
     }
@@ -133,7 +133,7 @@ public final class CachePageEndToEndTest extends AbstractEndToEndTest {
     private static List<String> names(
             final JsonNode cache) {
         final ImmutableList.Builder<String> names = ImmutableList.builder();
-        cache.path("entries").forEach(e -> names.add(e.path("name").asText()));
+        cache.path("entries").forEach(e -> names.add(text(e, "name")));
 
         return names.build();
     }

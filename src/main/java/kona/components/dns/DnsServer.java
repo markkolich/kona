@@ -149,26 +149,26 @@ public final class DnsServer implements CuracaoComponent {
         try {
             hostsFile_ = read(config.getHostsFile());
             upstreamMeter_ = new UpstreamMeter(config.getUpstreams(), NettyLoop.now());
-            forwarder_ = new Forwarder(loop_, config.getUpstreams(), config.getUpstreamTimeout().toMillis(),
-                    config.getUpstreamTlsName().orElse(null), upstreamMeter_);
-            cache_ = new ResponseCache(config.getCacheSize(), config.getCacheMinTtl().toSeconds(),
-                    config.getCacheMaxTtl().toSeconds(), config.isCacheNegative(),
-                    config.getCacheNoRecordsMinTtl().toSeconds(), config.getCacheNotFoundMinTtl().toSeconds(),
-                    config.getCacheNoRecordsWithoutSoaTtl().toSeconds(), config.getCacheStale().toMillis(),
-                    config.isCacheServeExpired(), config.isCachePrefetch());
+            final long upstreamTimeoutMillis = config.getUpstreamTimeout().toMillis();
+            final String tlsName = config.getUpstreamTlsName().orElse(null);
+            forwarder_ = new Forwarder(loop_, config.getUpstreams(), upstreamTimeoutMillis, tlsName, upstreamMeter_);
+            cache_ = newCache(config);
             log_ = new QueryLog(config.getQueryLogSize());
             rate_ = new RateMeter(NettyLoop.now());
             clients_ = new ClientHistory();
             stateDir_ = config.getStateDir();
-            resolver_ = new Resolver(config.getRules(), config.getHostsTtl().toSeconds(),
+
+            final long hostsTtl = config.getHostsTtl().toSeconds();
+            resolver_ = new Resolver(config.getRules(), hostsTtl,
                     config.getUpstreamMaxPending(), config.getAllow(), config.getClientSubnetFrom(), forwarder_, cache_,
                     log_, rate_, clients_,
                     hostsFile_.hosts());
             // What was kept from before a restart, before anyone is answered.
             restore();
+
             final UdpFrontend udpFrontend = new UdpFrontend(resolver_);
-            tcpFrontend_ = new TcpFrontend(resolver_, config.getTcpIdleTimeout().toMillis(),
-                    config.getTcpMaxConnections());
+            final long tcpIdleTimeoutMillis = config.getTcpIdleTimeout().toMillis();
+            tcpFrontend_ = new TcpFrontend(resolver_, tcpIdleTimeoutMillis, config.getTcpMaxConnections());
 
             final Bootstrap udp = new Bootstrap()
                     .group(loop_.getLoop())
@@ -187,7 +187,7 @@ public final class DnsServer implements CuracaoComponent {
                 udp.option(ChannelOption.RECVBUF_ALLOCATOR, new FixedRecvByteBufAllocator(MAX_DATAGRAM));
             }
 
-            udp_ = bind("UDP", udp
+            final ChannelFuture udpBound = udp
                     .handler(new ChannelInitializer<DatagramChannel>() {
                         @Override
                         protected void initChannel(
@@ -196,7 +196,8 @@ public final class DnsServer implements CuracaoComponent {
                         }
                     })
                     .bind(config.getBind())
-                    .awaitUninterruptibly());
+                    .awaitUninterruptibly();
+            udp_ = bind("UDP", udpBound);
             tcp_ = bind("TCP", new ServerBootstrap()
                     .group(loop_.getGroup())
                     .channel(loop_.getServerSocketChannel())
@@ -362,6 +363,20 @@ public final class DnsServer implements CuracaoComponent {
      * Reads the hosts file. A missing or unreadable file leaves an empty one, and Kona carries on
      * forwarding everything: a broken hosts file mustn't take DNS down for the house.
      */
+    private static ResponseCache newCache(
+            final DnsConfig config) {
+        final long minTtl = config.getCacheMinTtl().toSeconds();
+        final long maxTtl = config.getCacheMaxTtl().toSeconds();
+        final long noRecordsMinTtl = config.getCacheNoRecordsMinTtl().toSeconds();
+        final long notFoundMinTtl = config.getCacheNotFoundMinTtl().toSeconds();
+        final long noRecordsWithoutSoaTtl = config.getCacheNoRecordsWithoutSoaTtl().toSeconds();
+        final long staleMillis = config.getCacheStale().toMillis();
+
+        return new ResponseCache(config.getCacheSize(), minTtl, maxTtl, config.isCacheNegative(), noRecordsMinTtl,
+                notFoundMinTtl, noRecordsWithoutSoaTtl, staleMillis, config.isCacheServeExpired(),
+                config.isCachePrefetch());
+    }
+
     private static HostsFile read(
             final Path path) {
         final long start = System.nanoTime();
@@ -374,8 +389,8 @@ public final class DnsServer implements CuracaoComponent {
                     : "; skipped " + stats.skippedLines() + " lines and " + stats.skippedNames() + " names";
             LOG.info("Read {} names ({} blocked) from {} in {} ms{}", stats.names(), stats.blockedNames(), path,
                     millis, skipped);
-            return new HostsFile(hosts, Instant.now(), millis, attributes.lastModifiedTime().toInstant(),
-                    attributes.size(), null);
+            final Instant modified = attributes.lastModifiedTime().toInstant();
+            return new HostsFile(hosts, Instant.now(), millis, modified, attributes.size(), null);
         } catch (final NoSuchFileException e) {
             LOG.warn("No hosts file at {}: forwarding every query", path);
             return new HostsFile(EtcHosts.empty(path.toString()), Instant.now(), 0L, null, 0L, "doesn't exist");

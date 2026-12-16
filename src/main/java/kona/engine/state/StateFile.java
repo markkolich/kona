@@ -284,8 +284,9 @@ public final class StateFile {
 
     private static QueryJson queryJson(
             final QueryLog.QueryEvent query) {
+        final Outcome outcome = query.outcome();
         return new QueryJson(query.seq(), query.time().toString(), query.client(), query.transport(), query.name(),
-                query.type(), query.outcome().name(), query.rcode(), query.answers(), query.upstream(),
+                query.type(), outcome.name(), query.rcode(), query.answers(), query.upstream(),
                 query.micros(), query.detail());
     }
 

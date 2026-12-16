@@ -297,7 +297,8 @@ import java.util.concurrent.TimeUnit;
                 return;
             }
 
-            tickets_.add(tls_.get(server).ask(question_, new TlsAnswer(server), deadlineNanos));
+            final TlsConnection connection = tls_.get(server);
+            tickets_.add(connection.ask(question_, new TlsAnswer(server), deadlineNanos));
         }
     }
 

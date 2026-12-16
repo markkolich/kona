@@ -216,7 +216,9 @@ public final class UpstreamFailuresEndToEndTest extends AbstractEndToEndTest {
     private long secondServers(
             final String count) throws Exception {
         final JsonNode server = getJson("/overview").path("upstreams").path("servers").get(1);
-        return Long.parseLong(server.path(count).asText().replace(",", ""));
+        final String value = text(server, count);
+
+        return Long.parseLong(value.replace(",", ""));
     }
 
 }

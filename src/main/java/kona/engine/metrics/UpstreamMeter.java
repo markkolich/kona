@@ -116,7 +116,8 @@ public final class UpstreamMeter {
         advance(now);
         final ImmutableList.Builder<Day> days = ImmutableList.builderWithExpectedSize(servers_.size());
         for (int i = 0; i < servers_.size(); i++) {
-            days.add(new Day(servers_.get(i), micros_.get(i).day(now), minutes(answered_[i]), minutes(failed_[i])));
+            final MinuteMedians micros = micros_.get(i);
+            days.add(new Day(servers_.get(i), micros.day(now), minutes(answered_[i]), minutes(failed_[i])));
         }
 
         return days.build();

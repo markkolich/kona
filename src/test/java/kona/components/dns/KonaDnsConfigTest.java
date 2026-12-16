@@ -27,6 +27,7 @@
 package kona.components.dns;
 
 import com.google.common.collect.ImmutableList;
+import com.typesafe.config.Config;
 import com.typesafe.config.ConfigFactory;
 import kona.exceptions.KonaException;
 import org.junit.jupiter.api.Test;
@@ -104,10 +105,11 @@ public final class KonaDnsConfigTest {
 
     private static KonaDnsConfig config(
             final String overrides) {
-        return new KonaDnsConfig(ConfigFactory.parseString(overrides)
+        final Config config = ConfigFactory.parseString(overrides)
                 .withFallback(ConfigFactory.parseResources("application.conf"))
                 .resolve()
-                .getConfig("kona"));
+                .getConfig("kona");
+        return new KonaDnsConfig(config);
     }
 
 }

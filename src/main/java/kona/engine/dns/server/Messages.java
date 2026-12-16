@@ -120,8 +120,9 @@ import java.net.InetSocketAddress;
             return new DefaultDnsPtrRecord(name, dnsClass, record.ttl(), record.target() + ".");
         }
 
+        final byte[] address = record.address().getAddress();
         return new DefaultDnsRawRecord(name, DnsRecordType.valueOf(record.type()), dnsClass, record.ttl(),
-                Unpooled.wrappedBuffer(record.address().getAddress()));
+                Unpooled.wrappedBuffer(address));
     }
 
 }

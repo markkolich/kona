@@ -366,8 +366,8 @@ public final class ResponseCache {
             return false;
         }
 
-        entries_.put(key, new CacheEntry(kept.message().withId(0), now,
-                now + kept.lifetimeSeconds() * MILLIS_PER_SECOND));
+        final Message stored = kept.message().withId(0);
+        entries_.put(key, new CacheEntry(stored, now, now + kept.lifetimeSeconds() * MILLIS_PER_SECOND));
         stored_++;
 
         return true;
@@ -383,8 +383,8 @@ public final class ResponseCache {
         for (final Map.Entry<Key, CacheEntry> e : entries_.entrySet()) {
             final CacheEntry entry = e.getValue();
             if (now < entry.expiresMillis() + staleMillis_) {
-                saved.add(new Saved(e.getKey(), entry.message().toBytes(), now - entry.storedMillis(),
-                        entry.expiresMillis() - now));
+                final byte[] message = entry.message().toBytes();
+                saved.add(new Saved(e.getKey(), message, now - entry.storedMillis(), entry.expiresMillis() - now));
             }
         }
 

@@ -30,9 +30,11 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.net.InetAddresses;
 import com.typesafe.config.Config;
 import com.typesafe.config.ConfigOrigin;
+import com.typesafe.config.ConfigValue;
 import curacao.annotations.Component;
 import curacao.annotations.Injectable;
 import kona.components.dns.DnsConfig;
+import kona.engine.dns.resolve.Rules;
 
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
@@ -92,6 +94,7 @@ public final class ConfigSummary {
             final KonaConfig konaConfig,
             final DnsConfig dns) {
         config_ = konaConfig.getKonaConfig();
+        final Rules rules = dns.getRules();
         sections_ = ImmutableList.of(
                 new Section("Listening", ImmutableList.of(
                         setting("dns.bind", "UDP and TCP on", address(dns.getBind())),
@@ -145,19 +148,19 @@ public final class ConfigSummary {
                         setting("state.save-interval", "Saved every", raw("state.save-interval")))),
                 new Section("Rules", ImmutableList.of(
                         setting("rules.domain-needed", "Plain names never sent upstream",
-                                onOff(dns.getRules().domainNeeded())),
+                                onOff(rules.domainNeeded())),
                         setting("rules.bogus-priv", "Reverse lookups of private addresses stay here",
-                                onOff(dns.getRules().bogusPriv())),
+                                onOff(rules.bogusPriv())),
                         setting("rules.local-domains", "Local domains, only from the hosts file",
-                                list(dns.getRules().localDomains())),
+                                list(rules.localDomains())),
                         setting("rules.reserved-domains", "Reserved domains, only from the hosts file",
-                                list(dns.getRules().reservedDomains())),
+                                list(rules.reservedDomains())),
                         setting("rules.rebind-protection", "Private addresses from upstream dropped",
-                                onOff(dns.getRules().rebindProtection())),
+                                onOff(rules.rebindProtection())),
                         setting("rules.rebind-localhost-ok", "...except loopback",
-                                onOff(dns.getRules().rebindLocalhostOk())),
+                                onOff(rules.rebindLocalhostOk())),
                         setting("rules.rebind-ok-domains", "...and for these domains",
-                                list(dns.getRules().rebindOkDomains())),
+                                list(rules.rebindOkDomains())),
                         setting("query-log.size", "Queries kept for the pages",
                                 String.valueOf(dns.getQueryLogSize())))));
     }
@@ -183,7 +186,8 @@ public final class ConfigSummary {
             final String path,
             final String label,
             final String value) {
-        return new Setting(PREFIX + path, label, value, source(config_.getValue(path).origin()));
+        final ConfigValue configValue = config_.getValue(path);
+        return new Setting(PREFIX + path, label, value, source(configValue.origin()));
     }
 
     private String raw(

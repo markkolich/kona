@@ -38,6 +38,7 @@ import kona.components.dns.DnsServer;
 import kona.controllers.api.AbstractApiController;
 import kona.entities.api.response.ApiResponseEntity;
 import kona.entities.api.response.v1.StatusResponse;
+import kona.filters.AllowedHostFilter;
 
 import java.net.InetSocketAddress;
 
@@ -68,9 +69,12 @@ public final class Status extends AbstractApiController {
     }
 
     @Route(value = "^/api/v1/status$",
-            methods = GET)
+            methods = GET,
+            filters = AllowedHostFilter.class)
     public ApiResponseEntity<StatusResponse.Status> status() {
         final BuildVersion buildVersion = BuildVersion.getInstance();
+        final String tlsName = dns_.getForwarder().getTlsName().orElse(null);
+
         return ok(new StatusResponse.Status(
                 buildVersion.getVersion(),
                 buildVersion.getBuildNumber(),
@@ -78,14 +82,15 @@ public final class Status extends AbstractApiController {
                 address(dns_.getTcpAddress()),
                 dns_.getTransport(),
                 dns_.getUpstreams().stream().map(Status::address).collect(ImmutableList.toImmutableList()),
-                dns_.getForwarder().getTlsName().orElse(null)));
+                tlsName));
     }
 
     /**
      * Every setting, each with where its value came from ("default" or the config file).
      */
     @Route(value = "^/api/v1/config$",
-            methods = GET)
+            methods = GET,
+            filters = AllowedHostFilter.class)
     public ApiResponseEntity<StatusResponse.Configuration> config() {
         return ok(new StatusResponse.Configuration(configSummary_.getSections()));
     }

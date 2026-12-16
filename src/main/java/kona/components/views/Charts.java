@@ -225,12 +225,9 @@ import java.util.Locale;
     private static Shares shares(
             final RateMeter.Day day,
             final int from) {
-        final long cached = sum(day.fromCache().subList(Math.min(from, day.fromCache().size()),
-                day.fromCache().size()));
-        final long hosts = sum(day.fromHosts().subList(Math.min(from, day.fromHosts().size()),
-                day.fromHosts().size()));
-        final long total = cached + hosts + sum(day.fromUpstream().subList(Math.min(from, day.fromUpstream().size()),
-                day.fromUpstream().size()));
+        final long cached = sumFrom(day.fromCache(), from);
+        final long hosts = sumFrom(day.fromHosts(), from);
+        final long total = cached + hosts + sumFrom(day.fromUpstream(), from);
 
         return new Shares(total, total == 0 ? "–" : Formats.share(cached, total),
                 total == 0 ? "–" : Formats.share(hosts, total));
@@ -334,6 +331,16 @@ import java.util.Locale;
     private static long sum(
             final List<Long> values) {
         return values.stream().mapToLong(Long::longValue).sum();
+    }
+
+    /**
+     * The sum of {@code values} from index {@code from} to the end; nothing if it starts past the end.
+     */
+    private static long sumFrom(
+            final List<Long> values,
+            final int from) {
+        final int size = values.size();
+        return sum(values.subList(Math.min(from, size), size));
     }
 
     private static String points(

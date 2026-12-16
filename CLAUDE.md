@@ -134,7 +134,7 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   (percent-encoded; 404 for a client not heard from), `/cache` (`?filter=&show=&limit=`: what the cache
   holds, newest first, filtered and classified as `Resolver.droppedAs` would serve it; copied on the loop by
   `ResponseCache.list`, which marks nothing used, then read off it), `POST /cache/refresh` (JSON
-  `{"name", "type"}`, only as `application/json` so no other site can send it from a browser: forgets every
+  `{"name", "type"}`, only as `application/json` (`JsonContentTypeFilter`) so no other site can send it from a browser: forgets every
   copy of the answer and asks upstream again now, `Resolver.refresh`; 404 if none was cached), `/hosts`, `/lookup?name=&type=` (what
   Kona would answer, asking no one), `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config`
   (`components/config/ConfigSummary`, each setting with its source; the dnsmasq option each replaces is
@@ -201,6 +201,15 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   `Request.Edns`; `Resolver.clientOf`). Only those records change: answers go to the forwarder, the allow
   list is checked against it, and the option never goes upstream (Kona's upstream OPT is its own).
   `ClientSubnetEndToEndTest`.
+- DNS rebinding: a page can point a name of its own at Kona's address and then read the API as its own
+  site, but its requests still carry that name. Every API route lists `filters = AllowedHostFilter.class`
+  (`filters/`: the import control bars `controllers/` and `components/` from Curacao's `mappers`
+  packages), which refuses a `Host` (port stripped, lower cased) not in `kona.api.allowed-hosts` with a
+  403, as JSON through `mappers/response/api/KonaApiExceptionResponseMapper`; `@Controller` has no
+  filters of its own, so give each new route the filter. Index is filtered too: it holds no data, but a
+  host missing from the list then gets a 403 naming the setting, not a page whose every API call fails.
+  The JDK HttpClient can't set `Host`: `AllowedHostFilterTest` mocks it, and
+  `StatusPagesEndToEndTest.refusesARequestAddressedToAnotherHostTest` sends raw HTTP over a socket.
 - Log query names (peer-supplied) through `util/Logs.safe`, never raw. Kona logs no individual queries;
   the query log and pages show them.
 

@@ -28,6 +28,7 @@ package kona.components.views;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
+import kona.components.dns.DnsConfig;
 import kona.components.dns.DnsServer;
 import kona.engine.dns.Message;
 import kona.engine.dns.Rcodes;
@@ -91,7 +92,8 @@ import java.util.Optional;
         // Only the copy is made on the loop; each answer is immutable, so it's read here.
         final CacheData data = dns_.call(() -> {
             final long now = NettyLoop.now();
-            return new CacheData(dns_.getCache().list(now), now, Instant.now());
+            final ResponseCache cache = dns_.getCache();
+            return new CacheData(cache.list(now), now, Instant.now());
         });
         final Rules rules = dns_.getConfig().getRules();
         final String text = filter == null ? "" : filter.trim().toLowerCase(Locale.US);
@@ -137,8 +139,9 @@ import java.util.Optional;
                 ? "including " + Formats.count(rebind) + " rebind (a private address)"
                 : "answered here with no records";
         final String heldDetail = "of " + Formats.count(capacity) + " (" + Formats.share(held, capacity) + " full)";
-        final boolean serveExpired = dns_.getConfig().isCacheServeExpired();
-        final String expiredDetail = "kept " + Formats.duration(dns_.getConfig().getCacheStale())
+        final DnsConfig config = dns_.getConfig();
+        final boolean serveExpired = config.isCacheServeExpired();
+        final String expiredDetail = "kept " + Formats.duration(config.getCacheStale())
                 + (serveExpired ? ", served stale while refreshed" : " for when upstream fails");
         final List<View.Tile> tiles = ImmutableList.of(
                 new View.Tile("Answers held", Formats.count(held), "", heldDetail),
@@ -155,7 +158,8 @@ import java.util.Optional;
             final long now) {
         final Message message = listed.message();
         final boolean expired = now >= listed.expiresMillis();
-        final Optional<Outcome> dropped = Resolver.droppedAs(rules, listed.key().name(), message);
+        final ResponseCache.Key key = listed.key();
+        final Optional<Outcome> dropped = Resolver.droppedAs(rules, key.name(), message);
         if (dropped.isPresent()) {
             return new Classified(listed, dropped.get().getId(), dropped.get().getLabel(), expired);
         }
@@ -220,7 +224,8 @@ import java.util.Optional;
         final String expires = untilMillis > 0L
                 ? "in " + Formats.duration(Duration.ofMillis(untilMillis))
                 : Formats.duration(Duration.ofMillis(-untilMillis)) + " ago";
-        final String added = Views.WHEN.format(data.wallNow().minusMillis(ageMillis));
+        final Instant addedAt = data.wallNow().minusMillis(ageMillis);
+        final String added = Views.WHEN.format(addedAt);
         final String age = Formats.duration(Duration.ofMillis(ageMillis)) + " ago";
         final Message message = listed.message();
 

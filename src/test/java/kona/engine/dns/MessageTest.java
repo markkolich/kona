@@ -77,7 +77,8 @@ public final class MessageTest {
         assertEquals(0x4242, message.id(), "the original unchanged");
         assertArrayEquals(bytes, message.toBytes());
         assertSame(message, message.withQuestionName("another.example.com"), "a different name isn't a spelling");
-        assertEquals(0L, Message.parse(message.withTtls(ttl -> -5).toBytes()).minTtl().getAsLong());
+        final byte[] negativeTtls = message.withTtls(ttl -> -5).toBytes();
+        assertEquals(0L, Message.parse(negativeTtls).minTtl().getAsLong());
     }
 
     @Test
@@ -86,7 +87,8 @@ public final class MessageTest {
                 ImmutableList.of(FakeAnswers.ipv4(300, "192.0.2.1")), ImmutableList.of());
         final Message message = Message.parse(bytes);
         assertSame(message, message.truncatedTo(bytes.length));
-        final Message truncated = Message.parse(message.truncatedTo(bytes.length - 1).toBytes());
+        final byte[] truncatedBytes = message.truncatedTo(bytes.length - 1).toBytes();
+        final Message truncated = Message.parse(truncatedBytes);
         assertTrue(truncated.isTruncated());
         assertEquals(0, truncated.records().size());
         assertEquals("www.example.com", truncated.question().name());
@@ -111,7 +113,8 @@ public final class MessageTest {
 
         // Put back as it was, and with the DO bit.
         assertArrayEquals(bytes, bare.withOpt(1232, false).toBytes());
-        final Message dnssecOk = Message.parse(bare.withOpt(1232, true).toBytes());
+        final byte[] withDnssecOk = bare.withOpt(1232, true).toBytes();
+        final Message dnssecOk = Message.parse(withDnssecOk);
         final Message.Record opt = dnssecOk.records().getLast();
         assertEquals(TestDns.OPT, opt.type());
         assertEquals(Message.SECTION_ADDITIONAL, opt.section());

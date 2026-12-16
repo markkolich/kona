@@ -469,7 +469,8 @@ import java.util.function.LongSupplier;
         final Message bare = response.withoutOpt();
         Message forClient = bare != null ? bare : response;
         if (bare != null && request.edns() != null) {
-            forClient = bare.withOpt(Message.MAX_UDP_PAYLOAD, request.edns().dnssecOk());
+            final boolean dnssecOk = request.edns().dnssecOk();
+            forClient = bare.withOpt(Message.MAX_UDP_PAYLOAD, dnssecOk);
         }
 
         return forClient.withId(request.id())

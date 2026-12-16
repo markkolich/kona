@@ -73,7 +73,7 @@ public final class ClientSubnetEndToEndTest extends AbstractEndToEndTest {
 
         boolean listed = false;
         for (final JsonNode client : getJson("/clients").path("clients")) {
-            listed |= "192.168.77.11".equals(client.path("address").asText());
+            listed |= "192.168.77.11".equals(text(client, "address"));
         }
 
         assertTrue(listed, "on the Clients tab");
@@ -89,7 +89,7 @@ public final class ClientSubnetEndToEndTest extends AbstractEndToEndTest {
     public void ignoresAPrefixShorterThanAWholeAddressTest() throws Exception {
         udp(withClientSubnet(TestDns.ednsQuery(3, "foobar.home.foobar", TestDns.A, 512, false), 192, 168, 77))
                 .release();
-        assertFalse("192.168.77.0".equals(lastQuery().path("client").asText()));
+        assertFalse("192.168.77.0".equals(text(lastQuery(), "client")));
         assertEquals("127.0.0.1", lastQuery().path("client").asText());
     }
 

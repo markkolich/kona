@@ -269,7 +269,7 @@ public final class TcpConnectionsEndToEndTest extends AbstractEndToEndTest {
      */
     private long[] connections() throws Exception {
         for (final JsonNode row : getJson("/diagnostics").path("server")) {
-            if ("TCP connections".equals(row.path("label").asText())) {
+            if ("TCP connections".equals(text(row, "label"))) {
                 final String[] words = row.path("value").asText().replace(",", "").split(" ");
                 return new long[] {Long.parseLong(words[0]), Long.parseLong(words[2])};
             }

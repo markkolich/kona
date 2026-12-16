@@ -194,7 +194,8 @@ public final class TestDns {
                     || record.type() == DnsRecordType.AAAA)) {
                 answers.add(InetAddresses.toAddrString(address(ByteBufUtil.getBytes(raw.content()))));
             } else {
-                answers.add(record.type().name());
+                final DnsRecordType type = record.type();
+                answers.add(type.name());
             }
         }
 

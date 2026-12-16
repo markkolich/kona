@@ -32,8 +32,10 @@ import kona.components.dns.DnsServer;
 import kona.engine.dns.cache.ResponseCache;
 import kona.engine.dns.loop.NettyLoop;
 import kona.engine.dns.resolve.Resolver;
+import kona.engine.dns.server.TcpFrontend;
 import kona.engine.dns.upstream.Forwarder;
 import kona.engine.metrics.Outcome;
+import kona.engine.metrics.QueryLog;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -64,9 +66,7 @@ import java.util.List;
     }
 
     /* package */ View.Diagnostics diagnostics() throws Exception {
-        final DiagnosticsData data = dns_.call(() -> new DiagnosticsData(dns_.getResolver().counters(),
-                dns_.getCache().stats(NettyLoop.now()), dns_.getForwarder().stats(), dns_.getTcpFrontend().getOpen(),
-                dns_.getTcpFrontend().getRefused(), dns_.getLog().newest(), dns_.getLog().capacity()));
+        final DiagnosticsData data = dns_.call(this::diagnosticsData);
         final BuildVersion build = BuildVersion.getInstance();
         final String up = Formats.duration(Duration.between(dns_.getStartedAt(), Instant.now())) + ", since "
                 + Views.WHEN.format(dns_.getStartedAt());
@@ -117,6 +117,20 @@ import java.util.List;
                 .map(DiagnosticsPage::upstream)
                 .collect(ImmutableList.toImmutableList());
         return new View.Diagnostics(server, rows.build(), cacheRows, upstreams);
+    }
+
+    /**
+     * What the page shows of the DNS server's state, read on its loop.
+     */
+    private DiagnosticsData diagnosticsData() {
+        final Resolver resolver = dns_.getResolver();
+        final ResponseCache cache = dns_.getCache();
+        final Forwarder forwarder = dns_.getForwarder();
+        final TcpFrontend tcpFrontend = dns_.getTcpFrontend();
+        final QueryLog log = dns_.getLog();
+
+        return new DiagnosticsData(resolver.counters(), cache.stats(NettyLoop.now()), forwarder.stats(),
+                tcpFrontend.getOpen(), tcpFrontend.getRefused(), log.newest(), log.capacity());
     }
 
     private static View.Upstream upstream(

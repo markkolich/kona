@@ -190,7 +190,7 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
         boolean shown = false;
         for (final JsonNode section : getJson("/config").path("sections")) {
             for (final JsonNode setting : section.path("settings")) {
-                if ("kona.upstream.tls-name".equals(setting.path("key").asText())) {
+                if ("kona.upstream.tls-name".equals(text(setting, "key"))) {
                     assertEquals(TLS_NAME, setting.path("value").asText());
                     shown = true;
                 }
@@ -217,8 +217,10 @@ public final class TlsForwardingEndToEndTest extends AbstractEndToEndTest {
 
     private long rejected(
             final int upstream) throws Exception {
-        return Long.parseLong(getJson("/diagnostics").path("upstreams").get(upstream).path("rejected").asText()
-                .replace(",", ""));
+        final JsonNode server = getJson("/diagnostics").path("upstreams").get(upstream);
+        final String count = text(server, "rejected");
+
+        return Long.parseLong(count.replace(",", ""));
     }
 
     private static byte[] answer(

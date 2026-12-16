@@ -140,8 +140,13 @@ import java.util.Optional;
         final Answer answer = new Answer(Rcodes.NOERROR, true, records);
         final String none = records.isEmpty() ? "no " + RecordTypes.name(type) + " record in the hosts file" : null;
         if (entry.isBlocked()) {
-            return new Resolver.Local(Outcome.BLOCKED, answer, none != null ? none : "in the hosts file as "
-                    + InetAddresses.toAddrString(entry.addresses().get(0)));
+            if (none != null) {
+                return new Resolver.Local(Outcome.BLOCKED, answer, none);
+            }
+
+            final InetAddress blockedAs = entry.addresses().get(0);
+            return new Resolver.Local(Outcome.BLOCKED, answer, "in the hosts file as "
+                    + InetAddresses.toAddrString(blockedAs));
         }
 
         return new Resolver.Local(Outcome.HOSTS, answer, none);

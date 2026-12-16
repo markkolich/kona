@@ -27,6 +27,7 @@
 package kona.engine.dns.server;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.SimpleChannelInboundHandler;
@@ -173,7 +174,8 @@ public final class TcpFrontend extends ChannelInitializer<SocketChannel> {
         @Override
         public void channelWritabilityChanged(
                 final ChannelHandlerContext ctx) {
-            ctx.channel().config().setAutoRead(ctx.channel().isWritable());
+            final Channel channel = ctx.channel();
+            channel.config().setAutoRead(channel.isWritable());
             ctx.fireChannelWritabilityChanged();
         }
 

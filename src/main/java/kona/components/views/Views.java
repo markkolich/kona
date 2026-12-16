@@ -32,6 +32,7 @@ import com.google.common.net.InetAddresses;
 import com.kolich.buildversion.BuildVersion;
 import curacao.annotations.Component;
 import curacao.annotations.Injectable;
+import kona.components.dns.DnsConfig;
 import kona.components.dns.DnsServer;
 import kona.engine.dns.Names;
 import kona.engine.dns.RecordTypes;
@@ -132,9 +133,7 @@ public final class Views {
     }
 
     public View.Overview overview() throws Exception {
-        final OverviewData data = dns_.call(() -> new OverviewData(dns_.getResolver().counters(),
-                dns_.getRate().snapshot(NettyLoop.now()), dns_.getRate().day(NettyLoop.now()),
-                dns_.getUpstreamMeter().day(NettyLoop.now()), dns_.getLog().all(), dns_.getResolver().getHosts()));
+        final OverviewData data = dns_.call(this::overviewData);
         final Resolver.Counters counters = data.counters();
         final long queries = counters.queries();
         // Blocks upstream made once and then served from the cache count as answered here too.
@@ -148,14 +147,15 @@ public final class Views {
                 .sorted()
                 .collect(ImmutableList.toImmutableList());
         final String answeredHere = "hosts file, cache and local names, since " + WHEN.format(dns_.getStartedAt());
-        final String perSecond = String.format(Locale.US, "%.1f a second now", data.rate().perSecond());
+        final RateMeter.Snapshot rate = data.rate();
+        final String perSecond = String.format(Locale.US, "%.1f a second now", rate.perSecond());
         final String blocked = Formats.count(blockedHere) + " by the hosts file, " + Formats.count(blockedUpstream)
                 + " upstream";
         final String median = forwarded.isEmpty() ? "–" : Formats.latency(forwarded.get(forwarded.size() / 2));
         final String medianOf = forwarded.isEmpty() ? "nothing forwarded yet"
                 : "median of the last " + Formats.count(forwarded.size()) + " forwarded";
         final List<View.Tile> tiles = ImmutableList.of(
-                new View.Tile("Queries, last minute", Formats.count(data.rate().lastMinute()), "", perSecond),
+                new View.Tile("Queries, last minute", Formats.count(rate.lastMinute()), "", perSecond),
                 new View.Tile("Answered here", Formats.share(here, queries), "", answeredHere),
                 new View.Tile("Blocked", Formats.share(blockedHere + blockedUpstream, queries), "", blocked),
                 new View.Tile("Upstream", median, "", medianOf));
@@ -206,8 +206,7 @@ public final class Views {
             final long after,
             final int limit) throws Exception {
         final int bounded = Math.clamp(limit, 1, MAX_QUERIES);
-        final QueriesData data = dns_.call(() -> new QueriesData(dns_.getLog().newest(),
-                dns_.getLog().after(after, bounded), dns_.getResolver().getHosts()));
+        final QueriesData data = dns_.call(() -> queriesData(after, bounded));
 
         return new View.Queries(data.newest(), data.events().stream()
                 .map(e -> query(e, data.hosts()))
@@ -217,7 +216,8 @@ public final class Views {
     public View.HostsFile hosts() {
         final DnsServer.HostsFile file = dns_.getHostsFile();
         final EtcHosts.Stats stats = file.hosts().stats();
-        final Duration interval = dns_.getConfig().getHostsReloadInterval();
+        final DnsConfig config = dns_.getConfig();
+        final Duration interval = config.getHostsReloadInterval();
         final ImmutableList.Builder<View.Row> rows = ImmutableList.builder();
         rows.add(new View.Row("Names", Formats.count(stats.names())));
         rows.add(new View.Row("Blocked names", Formats.count(stats.blockedNames()) + " ("
@@ -234,9 +234,9 @@ public final class Views {
         }
 
         rows.add(new View.Row("Read", WHEN.format(file.readAt()) + ", in " + file.millis() + " ms"));
-        rows.add(new View.Row("Answers' TTL", Formats.duration(dns_.getConfig().getHostsTtl())));
+        rows.add(new View.Row("Answers' TTL", Formats.duration(config.getHostsTtl())));
 
-        return new View.HostsFile(dns_.getConfig().getHostsFile().toString(), rows.build(),
+        return new View.HostsFile(config.getHostsFile().toString(), rows.build(),
                 interval.isZero() || interval.isNegative() ? "never: changes need a restart"
                         : "every " + Formats.duration(interval) + "; changes apply without a restart",
                 file.error());
@@ -254,12 +254,13 @@ public final class Views {
         final String upstreams = String.join(", ", dns_.getUpstreams().stream()
                 .map(server -> Formats.server(server, tlsName))
                 .collect(ImmutableList.toImmutableList()));
-        final String detail = preview.outcome() == Outcome.FORWARDED
+        final Outcome outcome = preview.outcome();
+        final String detail = outcome == Outcome.FORWARDED
                 ? preview.detail() + " (" + upstreams + ")"
                 : preview.detail();
 
-        return new View.Lookup(normalized, RecordTypes.name(type), preview.outcome().getId(),
-                preview.outcome().getLabel(), detail, preview.answers());
+        return new View.Lookup(normalized, RecordTypes.name(type), outcome.getId(), outcome.getLabel(), detail,
+                preview.answers());
     }
 
     /**
@@ -294,8 +295,7 @@ public final class Views {
      * first.
      */
     public View.Clients clients() throws Exception {
-        final ClientsData data = dns_.call(() -> new ClientsData(dns_.getClients().snapshots(NettyLoop.now()),
-                dns_.getResolver().getHosts()));
+        final ClientsData data = dns_.call(this::clientsData);
         final Instant now = Instant.now();
         final Comparator<ClientHistory.Snapshot> busiestFirst = Comparator
                 .comparingLong(ClientHistory.Snapshot::lastDay)
@@ -316,8 +316,7 @@ public final class Views {
      */
     public Optional<View.ClientDetail> client(
             final String address) throws Exception {
-        final ClientData data = dns_.call(() -> new ClientData(dns_.getClients().snapshot(NettyLoop.now(), address),
-                dns_.getLog().all(), dns_.getResolver().getHosts()));
+        final ClientData data = dns_.call(() -> clientData(address));
         if (data.client().isEmpty()) {
             return Optional.empty();
         }
@@ -365,6 +364,43 @@ public final class Views {
 
     }
 
+    // Each page's data, read on the DNS server's loop.
+
+    private OverviewData overviewData() {
+        final Resolver resolver = dns_.getResolver();
+        final RateMeter rate = dns_.getRate();
+        final UpstreamMeter upstreamMeter = dns_.getUpstreamMeter();
+        final QueryLog log = dns_.getLog();
+
+        return new OverviewData(resolver.counters(), rate.snapshot(NettyLoop.now()), rate.day(NettyLoop.now()),
+                upstreamMeter.day(NettyLoop.now()), log.all(), resolver.getHosts());
+    }
+
+    private QueriesData queriesData(
+            final long after,
+            final int limit) {
+        final QueryLog log = dns_.getLog();
+        final Resolver resolver = dns_.getResolver();
+
+        return new QueriesData(log.newest(), log.after(after, limit), resolver.getHosts());
+    }
+
+    private ClientsData clientsData() {
+        final ClientHistory clients = dns_.getClients();
+        final Resolver resolver = dns_.getResolver();
+
+        return new ClientsData(clients.snapshots(NettyLoop.now()), resolver.getHosts());
+    }
+
+    private ClientData clientData(
+            final String address) {
+        final ClientHistory clients = dns_.getClients();
+        final QueryLog log = dns_.getLog();
+        final Resolver resolver = dns_.getResolver();
+
+        return new ClientData(clients.snapshot(NettyLoop.now(), address), log.all(), resolver.getHosts());
+    }
+
     private View.ClientRow clientRow(
             final ClientHistory.Snapshot client,
             final EtcHosts hosts,
@@ -395,9 +431,10 @@ public final class Views {
     private View.Query query(
             final QueryLog.QueryEvent event,
             final EtcHosts hosts) {
+        final Outcome outcome = event.outcome();
         return new View.Query(event.seq(), QUERY_TIME.format(event.time()), event.client(),
                 clientName(event.client(), hosts), event.transport(), event.name(), event.type(),
-                event.outcome().getId(), event.outcome().getLabel(), event.rcode(), event.answers(),
+                outcome.getId(), outcome.getLabel(), event.rcode(), event.answers(),
                 event.upstream(), Formats.latency(event.micros()), event.detail());
     }
 
@@ -436,9 +473,11 @@ public final class Views {
         }
 
         final long total = events.size();
+        final Comparator<Map.Entry<String, Long>> byCount = Map.Entry.comparingByValue(Comparator.reverseOrder());
+        final Comparator<Map.Entry<String, Long>> mostFirst = byCount.thenComparing(Map.Entry.comparingByKey());
+
         return counts.entrySet().stream()
-                .sorted(Map.Entry.<String, Long>comparingByValue(Comparator.reverseOrder())
-                        .thenComparing(Map.Entry.comparingByKey()))
+                .sorted(mostFirst)
                 .limit(TOP)
                 .map(e -> new View.Top(e.getKey(), clientNames == null ? null : clientName(e.getKey(), clientNames),
                         e.getValue(), Formats.share(e.getValue(), total)))

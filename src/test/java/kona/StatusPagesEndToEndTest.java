@@ -34,7 +34,13 @@ import io.netty.channel.epoll.Epoll;
 import kona.engine.metrics.RateMeter;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.net.URI;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.regex.Matcher;
@@ -90,13 +96,15 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
 
         final Matcher script = MODULE_SCRIPT.matcher(page);
         assertTrue(script.find(), page);
-        final HttpResponse<String> bundle = getPage(script.group(1).substring("/kona".length()));
+        final String scriptPath = script.group(1).substring("/kona".length());
+        final HttpResponse<String> bundle = getPage(scriptPath);
         assertEquals(200, bundle.statusCode());
         assertTrue(bundle.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElse("").contains("javascript"));
         final Matcher stylesheet = STYLESHEET.matcher(page);
 
         assertTrue(stylesheet.find(), page);
-        assertEquals(200, getPage(stylesheet.group(1).substring("/kona".length())).statusCode());
+        final String stylesheetPath = stylesheet.group(1).substring("/kona".length());
+        assertEquals(200, getPage(stylesheetPath).statusCode());
     }
 
     @Test
@@ -139,7 +147,7 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
         udp(TestDns.query(10, "ads.example.com", TestDns.A)).release();
         final JsonNode overview = getJson("/overview");
         final ImmutableList.Builder<String> tiles = ImmutableList.builder();
-        overview.path("tiles").forEach(tile -> tiles.add(tile.path("label").asText()));
+        overview.path("tiles").forEach(tile -> tiles.add(text(tile, "label")));
         assertEquals(ImmutableList.of("Queries, last minute", "Answered here", "Blocked", "Upstream"), tiles.build());
         assertEquals("ads.example.com", overview.path("recent").get(0).path("name").asText(), "newest first");
         assertEquals("ads.example.com", overview.path("topBlocked").get(0).path("name").asText());
@@ -210,6 +218,40 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
 
         assertTrue(outside.statusCode() >= 400, "outside: " + outside.statusCode());
         assertFalse(outside.body().contains("<#--"));
+    }
+
+    /**
+     * A page that points a name of its own at Kona's address (DNS rebinding) still sends that name,
+     * and Kona refuses it, the pages and the API alike. Raw HTTP, since the JDK's client can't set
+     * {@code Host}.
+     */
+    @Test
+    public void refusesARequestAddressedToAnotherHostTest() throws Exception {
+        for (final String path : ImmutableList.of("/kona/api/v1/queries", "/kona/")) {
+            final String response = rawGet(path, "foobar.example");
+            assertTrue(response.startsWith("HTTP/1.1 403"), response);
+            assertTrue(response.contains("kona.api.allowed-hosts"), response);
+        }
+
+        final String allowed = rawGet("/kona/api/v1/status", "localhost");
+        assertTrue(allowed.startsWith("HTTP/1.1 200"), allowed);
+    }
+
+    private String rawGet(
+            final String path,
+            final String host) throws IOException {
+        final URI api = URI.create(apiBaseUri_);
+        try (Socket socket = new Socket(api.getHost(), api.getPort())) {
+            socket.setSoTimeout(3_000);
+            final OutputStream out = socket.getOutputStream();
+            out.write(("GET " + path + " HTTP/1.1\r\n" + HttpHeaders.HOST + ": " + host + ":" + api.getPort()
+                    + "\r\n" + HttpHeaders.CONNECTION + ": close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            final InputStream in = socket.getInputStream();
+            final byte[] response = in.readAllBytes();
+
+            return new String(response, StandardCharsets.UTF_8);
+        }
     }
 
 }
