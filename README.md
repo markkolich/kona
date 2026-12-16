@@ -103,7 +103,24 @@ In dev, access the admin control view at http://localhost:8080/kona/.
 - **Configuration** and **Diagnostics**: every setting and where it was set; counters, the cache,
   and each upstream server's answers, errors and round trip.
 
-Everything is in the JSON API under `/kona/api/v1`, e.g. `curl http://localhost:8080/kona/api/v1/queries`.
+Everything is in the JSON API under `/kona/api/v1`, e.g. `curl -u foobar http://localhost:8080/kona/api/v1/queries`.
+
+The control panel and the API ask for a username and password (HTTP Basic): your browser asks once and
+sends them with every request after, and curl takes them as `-u <username>`. List each user under
+`kona.api.users`, with a bcrypt hash of their password. Make it
+with `tools/HashPassword.java` (other tools' `$2b$` and `$2y$` hashes are refused):
+
+```
+java -cp dist/kona-0.1-runnable.jar tools/HashPassword.java
+```
+
+```
+kona.api.users = [{ username = "foobar", password = "$2a$12$..." }]
+```
+
+With no users, every page and API request is refused. They also answer only the hosts in
+`kona.api.allowed-hosts` (localhost, 127.0.0.1 and ::1 to start with), so a web page can't point a name
+of its own at Kona (DNS rebinding): add the address you open the control panel at.
 
 ## Asking upstream over TLS
 
@@ -131,7 +148,7 @@ address (for systemd-timesyncd, `NTP=` in `/etc/systemd/timesyncd.conf`).
 
 ```bash
 mvn clean package
-java -Dconfig.file=$HOME/kona-dev.conf -jar dist/kona-0.1-runnable.jar
+java -Dconfig.file=$HOME/.config/kona/kona-dev.conf -jar dist/kona-0.1-runnable.jar
 dig -p 1053 @127.0.0.1 example.com
 ```
 
@@ -141,7 +158,7 @@ does not need root.
 With `kona.state.dir` set, Kona keeps its cache, the last 24 hours, each client's history and the query
 log across restarts: saved there every minute and when it stops, as `kona.state.json` (`jq` reads it),
 and read back when it starts, aged by the time it was down. `tools/kona.service` uses `/run/kona`, a RAM
-disk systemd keeps for Kona across restarts and deploys and clears on reboot; in development, `~/.kona`.
+disk systemd keeps for Kona across restarts and deploys and clears on reboot; in development, `~/.local/state/kona`.
 
 ## License
 

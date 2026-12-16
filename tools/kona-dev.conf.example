@@ -1,7 +1,7 @@
 include "application"
 
-# An example development config: copy it to ~/kona-dev.conf, which the IntelliJ run configuration
-# "kona-dev (localhost:8080)" loads (-Dconfig.file=~/kona-dev.conf), and keep that copy out of source
+# An example development config: copy it to ~/.config/kona/kona-dev.conf, which the IntelliJ run configuration
+# "kona-dev (localhost:8080)" loads (-Dconfig.file=~/.config/kona/kona-dev.conf), and keep that copy out of source
 # control. DNS on 127.0.0.1:1053 (application.conf's default), so no root is needed:
 #
 #   dig -p 1053 @127.0.0.1 example.com
@@ -26,7 +26,7 @@ kona {
 
   state {
     # What Kona keeps across restarts (the cache, the charts, the clients, the query log).
-    dir = ${user.home}"/.kona"
+    dir = ${user.home}"/.local/state/kona"
   }
 
 }

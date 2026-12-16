@@ -39,6 +39,7 @@ import kona.controllers.api.AbstractApiController;
 import kona.entities.api.response.ApiResponseEntity;
 import kona.entities.api.response.v1.StatusResponse;
 import kona.filters.AllowedHostFilter;
+import kona.filters.ApiAuthenticationFilter;
 
 import java.net.InetSocketAddress;
 
@@ -48,8 +49,8 @@ import static curacao.annotations.Route.Method.GET;
  * What's running and how it's configured.
  *
  * <pre>
- *   curl http://localhost:8080/kona/api/v1/status
- *   curl http://localhost:8080/kona/api/v1/config
+ *   curl -u foobar http://localhost:8080/kona/api/v1/status
+ *   curl -u foobar http://localhost:8080/kona/api/v1/config
  * </pre>
  */
 @Controller
@@ -70,7 +71,7 @@ public final class Status extends AbstractApiController {
 
     @Route(value = "^/api/v1/status$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public ApiResponseEntity<StatusResponse.Status> status() {
         final BuildVersion buildVersion = BuildVersion.getInstance();
         final String tlsName = dns_.getForwarder().getTlsName().orElse(null);
@@ -90,7 +91,7 @@ public final class Status extends AbstractApiController {
      */
     @Route(value = "^/api/v1/config$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public ApiResponseEntity<StatusResponse.Configuration> config() {
         return ok(new StatusResponse.Configuration(configSummary_.getSections()));
     }

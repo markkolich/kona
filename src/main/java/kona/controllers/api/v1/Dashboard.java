@@ -44,6 +44,7 @@ import kona.entities.api.request.v1.CacheRefreshRequest;
 import kona.entities.api.response.ApiResponseEntity;
 import kona.entities.api.response.v1.StatusResponse;
 import kona.filters.AllowedHostFilter;
+import kona.filters.ApiAuthenticationFilter;
 import kona.filters.JsonContentTypeFilter;
 import org.apache.commons.lang3.StringUtils;
 
@@ -61,16 +62,16 @@ import static curacao.core.servlet.HttpStatus.SC_NOT_FOUND;
  * with values formatted for display.
  *
  * <pre>
- *   curl http://localhost:8080/kona/api/v1/overview
- *   curl http://localhost:8080/kona/api/v1/rate
- *   curl http://localhost:8080/kona/api/v1/queries
+ *   curl -u foobar http://localhost:8080/kona/api/v1/overview
+ *   curl -u foobar http://localhost:8080/kona/api/v1/rate
+ *   curl -u foobar http://localhost:8080/kona/api/v1/queries
  *   curl 'http://localhost:8080/kona/api/v1/queries?after=1234'
- *   curl http://localhost:8080/kona/api/v1/hosts
+ *   curl -u foobar http://localhost:8080/kona/api/v1/hosts
  *   curl 'http://localhost:8080/kona/api/v1/cache?filter=example&amp;show=blocked'
- *   curl -X POST -H 'Content-Type: application/json' -d '{"name": "example.com", "type": "A"}' \
+ *   curl -u foobar -X POST -H 'Content-Type: application/json' -d '{"name": "example.com", "type": "A"}' \
  *       http://localhost:8080/kona/api/v1/cache/refresh
  *   curl 'http://localhost:8080/kona/api/v1/lookup?name=example.com&amp;type=AAAA'
- *   curl http://localhost:8080/kona/api/v1/diagnostics
+ *   curl -u foobar http://localhost:8080/kona/api/v1/diagnostics
  * </pre>
  */
 @Controller
@@ -91,7 +92,7 @@ public final class Dashboard extends AbstractApiController {
 
     @Route(value = "^/api/v1/overview$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public ApiResponseEntity<View.Overview> overview() throws Exception {
         return ok(views_.overview());
     }
@@ -102,7 +103,7 @@ public final class Dashboard extends AbstractApiController {
      */
     @Route(value = "^/api/v1/rate$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public ApiResponseEntity<RateMeter.Live> rate() throws Exception {
         return ok(views_.rate());
     }
@@ -114,7 +115,7 @@ public final class Dashboard extends AbstractApiController {
      */
     @Route(value = "^/api/v1/queries$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public ApiResponseEntity<View.Queries> queries(
             @Query("after") final Long after,
             @Query("limit") final Integer limit) throws Exception {
@@ -123,7 +124,7 @@ public final class Dashboard extends AbstractApiController {
 
     @Route(value = "^/api/v1/hosts$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public ApiResponseEntity<View.HostsFile> hosts() {
         return ok(views_.hosts());
     }
@@ -134,7 +135,7 @@ public final class Dashboard extends AbstractApiController {
      */
     @Route(value = "^/api/v1/lookup$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public CuracaoEntity lookup(
             @Query("name") final String name,
             @Query("type") final String type) throws Exception {
@@ -152,7 +153,7 @@ public final class Dashboard extends AbstractApiController {
 
     @Route(value = "^/api/v1/clients$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public ApiResponseEntity<View.Clients> clients() throws Exception {
         return ok(views_.clients());
     }
@@ -162,7 +163,7 @@ public final class Dashboard extends AbstractApiController {
      */
     @Route(value = "^/api/v1/clients/(?<address>[^/]+)$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public CuracaoEntity client(
             @Path("address") final String encodedAddress) throws Exception {
         final String address = decode(encodedAddress);
@@ -181,7 +182,7 @@ public final class Dashboard extends AbstractApiController {
      */
     @Route(value = "^/api/v1/cache$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public CuracaoEntity cache(
             @Query("filter") final String filter,
             @Query("show") final String show,
@@ -204,7 +205,8 @@ public final class Dashboard extends AbstractApiController {
      */
     @Route(value = "^/api/v1/cache/refresh$",
             methods = POST,
-            filters = {AllowedHostFilter.class, JsonContentTypeFilter.class})
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class,
+                    JsonContentTypeFilter.class})
     public CuracaoEntity refresh(
             @RequestBody final CacheRefreshRequest request) throws Exception {
         final String trimmed = request == null || StringUtils.isBlank(request.name()) ? null : request.name().trim();
@@ -230,7 +232,7 @@ public final class Dashboard extends AbstractApiController {
 
     @Route(value = "^/api/v1/diagnostics$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public ApiResponseEntity<View.Diagnostics> diagnostics() throws Exception {
         return ok(views_.diagnostics());
     }

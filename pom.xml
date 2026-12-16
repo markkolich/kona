@@ -100,6 +100,18 @@
         </dependency>
 
         <dependency>
+            <groupId>com.kolich</groupId>
+            <artifactId>kolich-security</artifactId>
+        </dependency>
+
+        <!-- Required at runtime by kolich-security's PasswordHasher, which declares jbcrypt
+             optional so that it only lands on the classpath of consumers that use it. -->
+        <dependency>
+            <groupId>org.mindrot</groupId>
+            <artifactId>jbcrypt</artifactId>
+        </dependency>
+
+        <dependency>
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
         </dependency>

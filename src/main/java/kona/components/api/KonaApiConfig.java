@@ -26,7 +26,9 @@
 
 package kona.components.api;
 
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Maps;
 import com.google.common.net.HostAndPort;
 import com.typesafe.config.Config;
 import curacao.annotations.Component;
@@ -36,18 +38,30 @@ import kona.exceptions.KonaException;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Component
 public final class KonaApiConfig implements ApiConfig {
 
+    /**
+     * A bcrypt hash as tools/HashPassword.java prints it, the only kind jbcrypt checks ("$2a$"; it
+     * refuses "$2b$" and "$2y$", from other tools): version, cost, then 22 characters of salt and
+     * 31 of hash.
+     */
+    private static final Pattern BCRYPT_HASH = Pattern.compile("^\\$2a\\$(?<cost>\\d{2})\\$[./A-Za-z0-9]{53}$");
+
     private final Set<String> allowedHosts_;
+    private final Map<String, String> users_;
 
     @Injectable
     public KonaApiConfig(
             final KonaConfig konaConfig) {
         final Config config = konaConfig.getKonaConfig().getConfig(API_CONFIG_PATH);
         allowedHosts_ = toAllowedHosts(config.getStringList(ALLOWED_HOSTS_PROP));
+        users_ = toUsers(config.getConfigList(USERS_PROP));
     }
 
     /**
@@ -61,9 +75,54 @@ public final class KonaApiConfig implements ApiConfig {
                 .collect(ImmutableSet.toImmutableSet());
     }
 
+    /**
+     * Each user's username and password hash. A username that HTTP Basic can't carry (empty, or
+     * with a colon), the same username twice, a password that isn't a "$2a$" bcrypt hash, or hashes
+     * of different costs (a name that is no user's is checked against a user's hash, which then
+     * takes as long as any user's) stops Kona starting.
+     */
+    /* package */ static Map<String, String> toUsers(
+            final List<? extends Config> configured) {
+        final Map<String, String> users = Maps.newLinkedHashMap();
+        String cost = null;
+        for (final Config user : configured) {
+            final String username = user.getString(USERNAME_PROP);
+            if (username.isEmpty() || username.contains(":")) {
+                throw new KonaException("'kona.api.users' usernames can't be empty or have a colon: \""
+                        + username + "\"");
+            }
+
+            final String hash = user.getString(PASSWORD_PROP);
+            final Matcher matcher = BCRYPT_HASH.matcher(hash);
+            if (!matcher.matches()) {
+                throw new KonaException("'kona.api.users' password of \"" + username + "\" must be a "
+                        + "\"$2a$\" bcrypt hash, from tools/HashPassword.java");
+            }
+
+            final String hashCost = matcher.group("cost");
+            if (cost != null && !cost.equals(hashCost)) {
+                throw new KonaException("'kona.api.users' password hashes must all have the same cost: "
+                        + "\"" + username + "\"'s is " + hashCost + ", not " + cost);
+            }
+
+            cost = hashCost;
+
+            if (users.put(username, hash) != null) {
+                throw new KonaException("'kona.api.users' lists \"" + username + "\" twice");
+            }
+        }
+
+        return ImmutableMap.copyOf(users);
+    }
+
     @Override
     public Set<String> getAllowedHosts() {
         return allowedHosts_;
+    }
+
+    @Override
+    public Map<String, String> getUsers() {
+        return users_;
     }
 
     private static String normalize(

@@ -27,16 +27,22 @@
 package kona.components.api;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.typesafe.config.Config;
+import com.typesafe.config.ConfigFactory;
 import kona.exceptions.KonaException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public final class KonaApiConfigTest {
+
+    private static final String HASH = "$2a$04$fofXo4GsYuL3wwSPCC71zeagX7qfBXTT.E/RG95Wyu70WjFdYWQ1W";
 
     @Test
     public void readsEachAllowedHostAsAHostHeaderNamesItTest() {
@@ -49,6 +55,35 @@ public final class KonaApiConfigTest {
     public void refusesAnEntryThatIsNotAHostTest() {
         assertThrows(KonaException.class, () -> KonaApiConfig.toAllowedHosts(ImmutableList.of("")));
         assertThrows(KonaException.class, () -> KonaApiConfig.toAllowedHosts(ImmutableList.of("[::1")));
+    }
+
+    @Test
+    public void readsEachUsersPasswordHashTest() {
+        final Map<String, String> users = KonaApiConfig.toUsers(users(
+                "{ username = foobar, password = \"" + HASH + "\" }"));
+        assertEquals(ImmutableMap.of("foobar", HASH), users);
+    }
+
+    @Test
+    public void refusesAUserHttpBasicCannotCarryOrAPasswordThatIsNotAHashTest() {
+        final String foobar = "{ username = foobar, password = \"" + HASH + "\" }";
+        for (final String user : new String[] {
+                "{ username = \"\", password = \"" + HASH + "\" }",
+                "{ username = \"foo:bar\", password = \"" + HASH + "\" }",
+                "{ username = foobar, password = foobar-test-password }",
+                // Other tools' bcrypt, which jbcrypt can't check.
+                "{ username = foobar, password = \"" + HASH.replace("$2a$", "$2b$") + "\" }",
+                "{ username = foobar, password = \"" + HASH.replace("$2a$", "$2y$") + "\" }",
+                foobar + ", { username = barfoo, password = \"" + HASH.replace("$04$", "$12$") + "\" }",
+                foobar + ", " + foobar}) {
+            assertThrows(KonaException.class, () -> KonaApiConfig.toUsers(users(user)), user);
+        }
+    }
+
+    private static List<? extends Config> users(
+            final String users) {
+        final Config config = ConfigFactory.parseString("users = [" + users + "]");
+        return config.getConfigList("users");
     }
 
 }

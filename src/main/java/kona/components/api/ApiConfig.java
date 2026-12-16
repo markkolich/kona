@@ -26,6 +26,7 @@
 
 package kona.components.api;
 
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -36,11 +37,20 @@ public interface ApiConfig {
     String API_CONFIG_PATH = "api";
 
     String ALLOWED_HOSTS_PROP = "allowed-hosts";
+    String USERS_PROP = "users";
+    String USERNAME_PROP = "username";
+    String PASSWORD_PROP = "password";
 
     /**
      * The hosts a request may be addressed to (its {@code Host}, without the port), in lower case:
      * "localhost", "127.0.0.1", "::1". A request to any other is refused.
      */
     Set<String> getAllowedHosts();
+
+    /**
+     * Who may open the pages and use the API, by HTTP Basic authentication: each username with
+     * the bcrypt hash of its password. Empty means no one may.
+     */
+    Map<String, String> getUsers();
 
 }

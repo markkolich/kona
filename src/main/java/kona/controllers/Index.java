@@ -34,6 +34,7 @@ import curacao.freemarker.entities.FreeMarkerContent;
 import kona.components.freemarker.KonaFreeMarkerContent;
 import kona.components.vite.ViteManifest;
 import kona.filters.AllowedHostFilter;
+import kona.filters.ApiAuthenticationFilter;
 
 import static curacao.annotations.Route.Method.GET;
 
@@ -63,7 +64,7 @@ public final class Index {
 
     @Route(value = "^(?!/api/|/static/).*$",
             methods = GET,
-            filters = AllowedHostFilter.class)
+            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
     public FreeMarkerContent index() {
         return KonaFreeMarkerContent.newHtmlBuilder("templates/index.ftl")
                 .withAttr(TEMPLATE_ATTR_CONTEXT_PATH, contextPath_)

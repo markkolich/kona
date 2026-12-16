@@ -56,10 +56,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -75,6 +77,11 @@ public abstract class AbstractEndToEndTest {
 
     protected static final ObjectMapper MAPPER = new ObjectMapper();
     protected static final HttpClient HTTP = HttpClient.newHttpClient();
+
+    /**
+     * The {@code Authorization} header that logs in as the test configuration's user.
+     */
+    protected static final String AUTHORIZATION = basic("foobar", "foobar-test-password");
 
     private static final int RECEIVE_TIMEOUT_MILLIS = 3_000;
     private static final int NOTHING_TIMEOUT_MILLIS = 600;
@@ -266,24 +273,45 @@ public abstract class AbstractEndToEndTest {
     protected HttpResponse<String> getPage(
             final String path) throws Exception {
         final String root = apiBaseUri_.substring(0, apiBaseUri_.length() - "/api/v1".length());
-        return HTTP.send(HttpRequest.newBuilder(URI.create(root + path)).build(),
-                HttpResponse.BodyHandlers.ofString());
+        final HttpRequest request = loggedIn(root + path).build();
+
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     protected HttpResponse<String> get(
             final String path) throws Exception {
-        return HTTP.send(HttpRequest.newBuilder(URI.create(apiBaseUri_ + path)).build(),
-                HttpResponse.BodyHandlers.ofString());
+        final HttpRequest request = loggedIn(apiBaseUri_ + path).build();
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     protected HttpResponse<String> post(
             final String path,
             final String contentType,
             final String body) throws Exception {
-        return HTTP.send(HttpRequest.newBuilder(URI.create(apiBaseUri_ + path))
+        final HttpRequest request = loggedIn(apiBaseUri_ + path)
                 .header(HttpHeaders.CONTENT_TYPE, contentType)
                 .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build(), HttpResponse.BodyHandlers.ofString());
+                .build();
+        return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    /**
+     * A request to {@code uri} that logs in as the test configuration's user.
+     */
+    protected static HttpRequest.Builder loggedIn(
+            final String uri) {
+        return HttpRequest.newBuilder(URI.create(uri))
+                .header(HttpHeaders.AUTHORIZATION, AUTHORIZATION);
+    }
+
+    /**
+     * An HTTP Basic {@code Authorization} header's value.
+     */
+    protected static String basic(
+            final String username,
+            final String password) {
+        final byte[] credentials = (username + ":" + password).getBytes(StandardCharsets.UTF_8);
+        return "Basic " + Base64.getEncoder().encodeToString(credentials);
     }
 
     protected JsonNode getJson(

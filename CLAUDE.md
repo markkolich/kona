@@ -16,11 +16,12 @@ mvn clean package                 # → dist/kona-0.1-runnable.jar (runs tests, 
 mvn test                          # end-to-end tests boot the full stack against fake upstream servers
 mvn test -Dtest=ForwardingEndToEndTest
 mvn test -Dskip.installnodenpm -Dskip.npm   # backend only, no front end build
+java -cp dist/kona-0.1-runnable.jar tools/HashPassword.java   # bcrypt hash for kona.api.users
 # The suite on Linux aarch64, so it runs on epoll: macOS is always NIO.
 docker run --rm -v ~/.m2:/root/.m2 -v "$PWD":/src:ro maven:3.9-eclipse-temurin-25 bash -c \
   'mkdir /work && cd /src && tar --exclude=./src/main/webapp/node --exclude=./src/main/webapp/node_modules \
   --exclude=./target --exclude=./dist -cf - . | tar -C /work -xf - && cd /work && mvn -o test -Dskip.installnodenpm -Dskip.npm'
-java -Dconfig.file=$HOME/kona-dev.conf -jar dist/kona-0.1-runnable.jar
+java -Dconfig.file=$HOME/.config/kona/kona-dev.conf -jar dist/kona-0.1-runnable.jar
 dig -p 1053 @127.0.0.1 example.com
 open http://localhost:8080/kona/
 cd src/main/webapp && PATH="$PWD/node:$PATH" npm run dev   # Vite dev server (HMR) on :5173
@@ -30,7 +31,7 @@ With the dev server running, start Kona with `-Dkona.vite.dev-server=http://loca
 load from it with hot module replacement.
 
 IntelliJ run configurations are shared in `.run/`: `kona-dev (localhost:8080)` and `All in kona`. The first
-loads `~/kona-dev.conf` (DNS on 127.0.0.1:1053, forwarding to NextDNS), kept out of the repo because it names
+loads `~/.config/kona/kona-dev.conf` (DNS on 127.0.0.1:1053, forwarding to NextDNS), kept out of the repo because it names
 the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting point.
 
 ## Architecture
@@ -210,6 +211,18 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   host missing from the list then gets a 403 naming the setting, not a page whose every API call fails.
   The JDK HttpClient can't set `Host`: `AllowedHostFilterTest` mocks it, and
   `StatusPagesEndToEndTest.refusesARequestAddressedToAnotherHostTest` sends raw HTTP over a socket.
+- HTTP Basic: every route lists `ApiAuthenticationFilter` after `AllowedHostFilter` (and before
+  `JsonContentTypeFilter` on `/cache/refresh`), so a foreign Host gets its 403 before any prompt and
+  someone not logged in a 401 before any 415. The filter runs before Curacao maps a route's arguments,
+  so nothing of a request is read for someone not logged in; anyone else gets a JSON 401 with
+  `WWW-Authenticate: Basic realm="Kona", charset="UTF-8"` (what makes a browser prompt), and the user
+  let in is left under `ApiAuthenticationFilter.USER_PROPERTY`. `components/api/ApiAuthenticator` checks
+  `kona.api.users` (bcrypt hashes from `tools/HashPassword.java`, via kolich-security's `PasswordHasher`;
+  jbcrypt is declared because it's optional there) and remembers a login that matched as a keyed digest,
+  since bcrypt is slow on purpose and the pages poll every second or so; an unknown name is checked
+  against a user's hash all the same, so timing doesn't tell names apart. No users means every request
+  gets a 401. `controllers/RoutesTest` checks every route's filters by reflection (update its count with
+  a new route); `LoginEndToEndTest`; test helpers log in through `AbstractEndToEndTest.loggedIn`.
 - Log query names (peer-supplied) through `util/Logs.safe`, never raw. Kona logs no individual queries;
   the query log and pages show them.
 

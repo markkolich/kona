@@ -244,8 +244,11 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
         try (Socket socket = new Socket(api.getHost(), api.getPort())) {
             socket.setSoTimeout(3_000);
             final OutputStream out = socket.getOutputStream();
-            out.write(("GET " + path + " HTTP/1.1\r\n" + HttpHeaders.HOST + ": " + host + ":" + api.getPort()
-                    + "\r\n" + HttpHeaders.CONNECTION + ": close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            final String request = "GET " + path + " HTTP/1.1\r\n"
+                    + HttpHeaders.HOST + ": " + host + ":" + api.getPort() + "\r\n"
+                    + HttpHeaders.AUTHORIZATION + ": " + AUTHORIZATION + "\r\n"
+                    + HttpHeaders.CONNECTION + ": close\r\n\r\n";
+            out.write(request.getBytes(StandardCharsets.US_ASCII));
             out.flush();
             final InputStream in = socket.getInputStream();
             final byte[] response = in.readAllBytes();
