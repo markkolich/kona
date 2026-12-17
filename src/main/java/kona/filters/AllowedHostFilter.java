@@ -60,7 +60,8 @@ public final class AllowedHostFilter implements CuracaoRequestFilter {
             final CuracaoContext context) {
         final HttpRequest request = context.getRequest();
         if (!isAllowed(request.getHeader(HttpHeaders.HOST))) {
-            throw new ApiForbiddenException("Open Kona at one of its allowed hosts: kona.api.allowed-hosts");
+            // Says nothing of which hosts are allowed or where that's set.
+            throw new ApiForbiddenException("Invalid Host");
         }
     }
 

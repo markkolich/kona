@@ -120,7 +120,8 @@ kona.api.users = [{ username = "foobar", password = "$2a$12$..." }]
 
 With no users, every page and API request is refused. They also answer only the hosts in
 `kona.api.allowed-hosts` (localhost, 127.0.0.1 and ::1 to start with), so a web page can't point a name
-of its own at Kona (DNS rebinding): add the address you open the control panel at.
+of its own at Kona (DNS rebinding): add the address you open the control panel at. Opened at any other,
+it answers 403, "Invalid Host".
 
 ## Asking upstream over TLS
 

@@ -230,7 +230,9 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
         for (final String path : ImmutableList.of("/kona/api/v1/queries", "/kona/")) {
             final String response = rawGet(path, "foobar.example");
             assertTrue(response.startsWith("HTTP/1.1 403"), response);
-            assertTrue(response.contains("kona.api.allowed-hosts"), response);
+            assertTrue(response.endsWith("{\"error\":\"Invalid Host\"}"), response);
+            // Nothing of what's allowed or where that's set.
+            assertFalse(response.contains("allowed-hosts"), response);
         }
 
         final String allowed = rawGet("/kona/api/v1/status", "localhost");

@@ -206,9 +206,11 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   site, but its requests still carry that name. Every API route lists `filters = AllowedHostFilter.class`
   (`filters/`: the import control bars `controllers/` and `components/` from Curacao's `mappers`
   packages), which refuses a `Host` (port stripped, lower cased) not in `kona.api.allowed-hosts` with a
-  403, as JSON through `mappers/response/api/KonaApiExceptionResponseMapper`; `@Controller` has no
+  403, as JSON through `mappers/response/api/KonaApiExceptionResponseMapper` (`{"error":"Invalid Host"}`,
+  which on purpose says nothing of what's allowed or where that's set); `@Controller` has no
   filters of its own, so give each new route the filter. Index is filtered too: it holds no data, but a
-  host missing from the list then gets a 403 naming the setting, not a page whose every API call fails.
+  host missing from the list then gets a 403, not a page whose every API call fails. A device that gets
+  "Invalid Host" opened Kona at a name missing from `kona.api.allowed-hosts`.
   The JDK HttpClient can't set `Host`: `AllowedHostFilterTest` mocks it, and
   `StatusPagesEndToEndTest.refusesARequestAddressedToAnotherHostTest` sends raw HTTP over a socket.
 - HTTP Basic: every route lists `ApiAuthenticationFilter` after `AllowedHostFilter` (and before
