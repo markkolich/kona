@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -31,7 +31,7 @@ import com.google.common.net.HttpHeaders;
 import curacao.annotations.Injectable;
 import curacao.context.CuracaoContext;
 import curacao.core.servlet.HttpRequest;
-import curacao.mappers.request.filters.CuracaoRequestFilter;
+import curacao.filters.CuracaoRequestFilter;
 import kona.components.api.ApiConfig;
 import kona.exceptions.api.ApiForbiddenException;
 
@@ -43,7 +43,7 @@ import java.util.Set;
  * Lets a request through only if it's addressed to one of {@code kona.api.allowed-hosts}: a
  * 403 otherwise. A web page can point a name of its own at Kona's address (DNS rebinding) and
  * then read or drive the API as if it were its own site, but its requests still name that page's
- * host. On a route: {@code filters = AllowedHostFilter.class}.
+ * host. Every page and API controller gets it from {@code AbstractController}.
  */
 public final class AllowedHostFilter implements CuracaoRequestFilter {
 

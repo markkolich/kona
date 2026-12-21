@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -32,19 +32,22 @@ import curacao.annotations.Route;
 import curacao.annotations.parameters.Path;
 import curacao.annotations.parameters.Query;
 import curacao.annotations.parameters.RequestBody;
-import curacao.entities.CuracaoEntity;
-import kona.components.KonaJacksonObjectMapper;
-import kona.components.views.View;
+import kona.components.views.Cache;
+import kona.components.views.ClientDetail;
+import kona.components.views.Clients;
+import kona.components.views.Diagnostics;
+import kona.components.views.HostsFile;
+import kona.components.views.Lookup;
+import kona.components.views.Overview;
+import kona.components.views.Queries;
 import kona.components.views.Views;
-import kona.controllers.api.AbstractApiController;
+import kona.controllers.AbstractController;
 import kona.engine.dns.Names;
 import kona.engine.dns.RecordTypes;
-import kona.engine.metrics.RateMeter;
 import kona.entities.api.request.v1.CacheRefreshRequest;
-import kona.entities.api.response.ApiResponseEntity;
 import kona.entities.api.response.v1.StatusResponse;
-import kona.filters.AllowedHostFilter;
-import kona.filters.ApiAuthenticationFilter;
+import kona.exceptions.api.ApiBadRequestException;
+import kona.exceptions.api.ApiNotFoundException;
 import kona.filters.JsonContentTypeFilter;
 import org.apache.commons.lang3.StringUtils;
 
@@ -54,11 +57,9 @@ import java.util.Optional;
 
 import static curacao.annotations.Route.Method.GET;
 import static curacao.annotations.Route.Method.POST;
-import static curacao.core.servlet.HttpStatus.SC_BAD_REQUEST;
-import static curacao.core.servlet.HttpStatus.SC_NOT_FOUND;
 
 /**
- * The pages as JSON: each route serves the record its page draws ({@link View}),
+ * The pages as JSON: each route serves the record its page draws (a record in {@code components/views}),
  * with values formatted for display.
  *
  * <pre>
@@ -75,7 +76,7 @@ import static curacao.core.servlet.HttpStatus.SC_NOT_FOUND;
  * </pre>
  */
 @Controller
-public final class Dashboard extends AbstractApiController {
+public final class Dashboard extends AbstractController {
 
     private static final int DEFAULT_QUERIES = 200;
     private static final int DEFAULT_CACHE_ENTRIES = 500;
@@ -84,17 +85,14 @@ public final class Dashboard extends AbstractApiController {
 
     @Injectable
     public Dashboard(
-            final KonaJacksonObjectMapper konaJacksonObjectMapper,
             final Views views) {
-        super(konaJacksonObjectMapper);
         views_ = views;
     }
 
     @Route(value = "^/api/v1/overview$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public ApiResponseEntity<View.Overview> overview() throws Exception {
-        return ok(views_.overview());
+            methods = GET)
+    public Overview overview() throws Exception {
+        return views_.overview();
     }
 
     /**
@@ -102,10 +100,9 @@ public final class Dashboard extends AbstractApiController {
      * which draws them itself and so takes plain numbers.
      */
     @Route(value = "^/api/v1/rate$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public ApiResponseEntity<RateMeter.Live> rate() throws Exception {
-        return ok(views_.rate());
+            methods = GET)
+    public StatusResponse.Rate rate() throws Exception {
+        return new StatusResponse.Rate(views_.rate());
     }
 
     /**
@@ -114,19 +111,17 @@ public final class Dashboard extends AbstractApiController {
      * newest it has seen.
      */
     @Route(value = "^/api/v1/queries$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public ApiResponseEntity<View.Queries> queries(
+            methods = GET)
+    public Queries queries(
             @Query("after") final Long after,
             @Query("limit") final Integer limit) throws Exception {
-        return ok(views_.queries(after == null ? 0L : after, limit == null ? DEFAULT_QUERIES : limit));
+        return views_.queries(after == null ? 0L : after, limit == null ? DEFAULT_QUERIES : limit);
     }
 
     @Route(value = "^/api/v1/hosts$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public ApiResponseEntity<View.HostsFile> hosts() {
-        return ok(views_.hosts());
+            methods = GET)
+    public HostsFile hosts() {
+        return views_.hosts();
     }
 
     /**
@@ -134,45 +129,42 @@ public final class Dashboard extends AbstractApiController {
      * blocked, not found locally, from the cache, or by asking upstream. Asks no one.
      */
     @Route(value = "^/api/v1/lookup$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public CuracaoEntity lookup(
+            methods = GET)
+    public Lookup lookup(
             @Query("name") final String name,
             @Query("type") final String type) throws Exception {
         if (StringUtils.isBlank(name) || !Names.isValid(Names.normalize(name.trim()))) {
-            return status(SC_BAD_REQUEST, new StatusResponse.Error("Give a name to look up, e.g. ?name=example.com"));
+            throw new ApiBadRequestException("Give a name to look up, e.g. ?name=example.com");
         }
 
         final int recordType = StringUtils.isBlank(type) ? RecordTypes.A : RecordTypes.parse(type);
         if (recordType < 0) {
-            return status(SC_BAD_REQUEST, new StatusResponse.Error("Not a record type: " + type));
+            throw new ApiBadRequestException("Not a record type: " + type);
         }
 
-        return ok(views_.lookup(name, recordType));
+        return views_.lookup(name, recordType);
     }
 
     @Route(value = "^/api/v1/clients$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public ApiResponseEntity<View.Clients> clients() throws Exception {
-        return ok(views_.clients());
+            methods = GET)
+    public Clients clients() throws Exception {
+        return views_.clients();
     }
 
     /**
      * One client, by its address (percent-encoded in the path, as an IPv6 address may need).
      */
     @Route(value = "^/api/v1/clients/(?<address>[^/]+)$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public CuracaoEntity client(
+            methods = GET)
+    public ClientDetail client(
             @Path("address") final String encodedAddress) throws Exception {
         final String address = decode(encodedAddress);
-        final Optional<View.ClientDetail> client = views_.client(address);
+        final Optional<ClientDetail> client = views_.client(address);
         if (client.isEmpty()) {
-            return status(SC_NOT_FOUND, new StatusResponse.Error("No queries from " + address + " since Kona started"));
+            throw new ApiNotFoundException("No queries from " + address + " since Kona started");
         }
 
-        return ok(client.get());
+        return client.get();
     }
 
     /**
@@ -181,9 +173,8 @@ public final class Dashboard extends AbstractApiController {
      * expired.
      */
     @Route(value = "^/api/v1/cache$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public CuracaoEntity cache(
+            methods = GET)
+    public Cache cache(
             @Query("filter") final String filter,
             @Query("show") final String show,
             @Query("limit") final Integer limit) throws Exception {
@@ -191,10 +182,10 @@ public final class Dashboard extends AbstractApiController {
                 ? Optional.of(Views.CacheShow.ALL)
                 : Views.CacheShow.of(show.trim());
         if (which.isEmpty()) {
-            return status(SC_BAD_REQUEST, new StatusResponse.Error("Show all, answers, blocked, negative or expired"));
+            throw new ApiBadRequestException("Show all, answers, blocked, negative or expired");
         }
 
-        return ok(views_.cache(filter, which.get(), limit == null ? DEFAULT_CACHE_ENTRIES : limit));
+        return views_.cache(filter, which.get(), limit == null ? DEFAULT_CACHE_ENTRIES : limit);
     }
 
     /**
@@ -205,36 +196,34 @@ public final class Dashboard extends AbstractApiController {
      */
     @Route(value = "^/api/v1/cache/refresh$",
             methods = POST,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class,
-                    JsonContentTypeFilter.class})
-    public CuracaoEntity refresh(
+            filters = JsonContentTypeFilter.class)
+    public StatusResponse.Refreshed refresh(
             @RequestBody final CacheRefreshRequest request) throws Exception {
         final String trimmed = request == null || StringUtils.isBlank(request.name()) ? null : request.name().trim();
         final String name = trimmed == null ? null : Names.normalize(trimmed);
         if (name == null || !Names.isValid(name)) {
-            return status(SC_BAD_REQUEST, new StatusResponse.Error("Give a name to refresh, e.g. "
-                    + "{\"name\": \"example.com\", \"type\": \"A\"}"));
+            throw new ApiBadRequestException("Give a name to refresh, e.g. "
+                    + "{\"name\": \"example.com\", \"type\": \"A\"}");
         }
 
         final int type = StringUtils.isBlank(request.type()) ? RecordTypes.A : RecordTypes.parse(request.type());
         if (type < 0) {
-            return status(SC_BAD_REQUEST, new StatusResponse.Error("Not a record type: " + request.type()));
+            throw new ApiBadRequestException("Not a record type: " + request.type());
         }
 
         final int refreshed = views_.refresh(name, type);
         if (refreshed == 0) {
-            return status(SC_NOT_FOUND, new StatusResponse.Error("No " + RecordTypes.name(type) + " answer for "
-                    + name + " in the cache"));
+            throw new ApiNotFoundException("No " + RecordTypes.name(type) + " answer for "
+                    + name + " in the cache");
         }
 
-        return ok(new StatusResponse.Refreshed(name, RecordTypes.name(type), refreshed));
+        return new StatusResponse.Refreshed(name, RecordTypes.name(type), refreshed);
     }
 
     @Route(value = "^/api/v1/diagnostics$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public ApiResponseEntity<View.Diagnostics> diagnostics() throws Exception {
-        return ok(views_.diagnostics());
+            methods = GET)
+    public Diagnostics diagnostics() throws Exception {
+        return views_.diagnostics();
     }
 
     private static String decode(

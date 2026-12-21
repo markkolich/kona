@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -46,6 +46,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * The cache page for {@link Views}: every answer the cache holds, classified as the resolver would
  * serve it, filtered, and counted.
@@ -62,16 +64,27 @@ import java.util.Optional;
             long now,
             Instant wallNow) {
 
+        private CacheData {
+            checkNotNull(listed, "Listed cannot be null.");
+            checkNotNull(wallNow, "Wall now cannot be null.");
+        }
+
     }
 
     /**
-     * A cached answer, and what it is: as {@link View.CacheEntry#kind()}.
+     * A cached answer, and what it is: as {@link CacheEntry#kind()}.
      */
     private record Classified(
             ResponseCache.Listed listed,
             String kind,
             String kindLabel,
             boolean expired) {
+
+        private Classified {
+            checkNotNull(listed, "Listed cannot be null.");
+            checkNotNull(kind, "Kind cannot be null.");
+            checkNotNull(kindLabel, "Kind label cannot be null.");
+        }
 
     }
 
@@ -84,7 +97,7 @@ import java.util.Optional;
      * What the cache holds: the newest {@code limit} answers that {@code show} lists whose name or
      * records contain {@code filter}, and counts over everything held.
      */
-    /* package */ View.Cache cache(
+    /* package */ Cache cache(
             final String filter,
             final Views.CacheShow show,
             final int limit) throws Exception {
@@ -126,7 +139,7 @@ import java.util.Optional;
                 .comparingLong((Classified c) -> c.listed().storedMillis())
                 .reversed()
                 .thenComparing(c -> c.listed().key().name());
-        final List<View.CacheEntry> entries = matching.stream()
+        final List<CacheEntry> entries = matching.stream()
                 .sorted(newestFirst)
                 .limit(bounded)
                 .map(c -> cacheEntry(c, data))
@@ -143,13 +156,13 @@ import java.util.Optional;
         final boolean serveExpired = config.isCacheServeExpired();
         final String expiredDetail = "kept " + Formats.duration(config.getCacheStale())
                 + (serveExpired ? ", served stale while refreshed" : " for when upstream fails");
-        final List<View.Tile> tiles = ImmutableList.of(
-                new View.Tile("Answers held", Formats.count(held), "", heldDetail),
-                new View.Tile("Blocked upstream", Formats.count(blocked + rebind), "", blockedDetail),
-                new View.Tile("Not found", Formats.count(negative), "", "no such name, or no records of the type"),
-                new View.Tile("Expired", Formats.count(expired), "", expiredDetail));
+        final List<Tile> tiles = ImmutableList.of(
+                new Tile("Answers held", Formats.count(held), "", heldDetail),
+                new Tile("Blocked upstream", Formats.count(blocked + rebind), "", blockedDetail),
+                new Tile("Not found", Formats.count(negative), "", "no such name, or no records of the type"),
+                new Tile("Expired", Formats.count(expired), "", expiredDetail));
 
-        return new View.Cache(tiles, entries, matching.size(), held);
+        return new Cache(tiles, entries, matching.size(), held);
     }
 
     private static Classified classify(
@@ -203,7 +216,7 @@ import java.util.Optional;
                 .anyMatch(answer -> answer.toLowerCase(Locale.US).contains(text));
     }
 
-    private static View.CacheEntry cacheEntry(
+    private static CacheEntry cacheEntry(
             final Classified classified,
             final CacheData data) {
         final ResponseCache.Listed listed = classified.listed();
@@ -229,7 +242,7 @@ import java.util.Optional;
         final String age = Formats.duration(Duration.ofMillis(ageMillis)) + " ago";
         final Message message = listed.message();
 
-        return new View.CacheEntry(id, key.name(), RecordTypes.name(key.type()), flags.build(), classified.kind(),
+        return new CacheEntry(id, key.name(), RecordTypes.name(key.type()), flags.build(), classified.kind(),
                 classified.kindLabel(), Rcodes.name(message.rcode()), message.summaries(CACHE_ANSWERS), added, age,
                 expires, classified.expired(), listed.prefetched());
     }

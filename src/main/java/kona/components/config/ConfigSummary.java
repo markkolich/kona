@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -41,6 +41,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * Every setting, for the configuration page and {@code api/v1/config}: each with
  * where its value came from (Kona's defaults, the config file, or system properties). The dnsmasq
@@ -78,6 +80,13 @@ public final class ConfigSummary {
             String value,
             String source) {
 
+        public Setting {
+            checkNotNull(key, "Key cannot be null.");
+            checkNotNull(label, "Label cannot be null.");
+            checkNotNull(value, "Value cannot be null.");
+            checkNotNull(source, "Source cannot be null.");
+        }
+
     }
 
     /**
@@ -86,6 +95,11 @@ public final class ConfigSummary {
     public record Section(
             String name,
             List<Setting> settings) {
+
+        public Section {
+            checkNotNull(name, "Name cannot be null.");
+            checkNotNull(settings, "Settings cannot be null.");
+        }
 
     }
 

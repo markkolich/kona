@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -80,7 +80,8 @@ public final class ApiAuthenticator {
     public ApiAuthenticator(
             final ApiConfig apiConfig) {
         users_ = apiConfig.getUsers();
-        hasher_ = new PasswordHasher.Builder().build();
+        hasher_ = new PasswordHasher.Builder()
+                .build();
         verified_ = Maps.newConcurrentMap();
 
         final byte[] key = new byte[DIGEST_KEY_BYTES];

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -113,24 +113,7 @@ public final class DnsServer implements CuracaoComponent {
     private final Path stateDir_;
     private final Instant startedAt_;
 
-    private volatile HostsFile hostsFile_;
-
-    /**
-     * The hosts file as last read.
-     *
-     * <p>{@code hosts}: what it holds. {@code readAt}: when it was read. {@code millis}: how long
-     * reading it took. {@code modified}: its modification time then, or null if it didn't exist.
-     * {@code size}: its size then. {@code error}: why it couldn't be read, or null.
-     */
-    public record HostsFile(
-            EtcHosts hosts,
-            Instant readAt,
-            long millis,
-            Instant modified,
-            long size,
-            String error) {
-
-    }
+    private volatile HostsFileStatus hostsFile_;
 
     @Injectable
     public DnsServer(
@@ -262,7 +245,7 @@ public final class DnsServer implements CuracaoComponent {
         return startedAt_;
     }
 
-    public HostsFile getHostsFile() {
+    public HostsFileStatus getHostsFile() {
         return hostsFile_;
     }
 
@@ -377,7 +360,7 @@ public final class DnsServer implements CuracaoComponent {
                 config.isCachePrefetch());
     }
 
-    private static HostsFile read(
+    private static HostsFileStatus read(
             final Path path) {
         final long start = System.nanoTime();
         try {
@@ -390,13 +373,13 @@ public final class DnsServer implements CuracaoComponent {
             LOG.info("Read {} names ({} blocked) from {} in {} ms{}", stats.names(), stats.blockedNames(), path,
                     millis, skipped);
             final Instant modified = attributes.lastModifiedTime().toInstant();
-            return new HostsFile(hosts, Instant.now(), millis, modified, attributes.size(), null);
+            return new HostsFileStatus(hosts, Instant.now(), millis, modified, attributes.size(), null);
         } catch (final NoSuchFileException e) {
             LOG.warn("No hosts file at {}: forwarding every query", path);
-            return new HostsFile(EtcHosts.empty(path.toString()), Instant.now(), 0L, null, 0L, "doesn't exist");
+            return new HostsFileStatus(EtcHosts.empty(path.toString()), Instant.now(), 0L, null, 0L, "doesn't exist");
         } catch (final IOException e) {
             LOG.error("Couldn't read the hosts file {}: forwarding every query", path, e);
-            return new HostsFile(EtcHosts.empty(path.toString()), Instant.now(), 0L, null, 0L, e.getMessage());
+            return new HostsFileStatus(EtcHosts.empty(path.toString()), Instant.now(), 0L, null, 0L, e.getMessage());
         }
     }
 
@@ -411,12 +394,12 @@ public final class DnsServer implements CuracaoComponent {
                 size = attributes.size();
             }
 
-            final HostsFile current = hostsFile_;
+            final HostsFileStatus current = hostsFile_;
             if (Objects.equals(modified, current.modified()) && size == current.size()) {
                 return;
             }
 
-            final HostsFile reread = read(path);
+            final HostsFileStatus reread = read(path);
             hostsFile_ = reread;
             loop_.execute(() -> resolver_.setHosts(reread.hosts()));
         } catch (final IOException | RuntimeException e) {

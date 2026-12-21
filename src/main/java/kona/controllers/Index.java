@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -33,8 +33,6 @@ import curacao.core.servlet.ServletContext;
 import curacao.freemarker.entities.FreeMarkerContent;
 import kona.components.freemarker.KonaFreeMarkerContent;
 import kona.components.vite.ViteManifest;
-import kona.filters.AllowedHostFilter;
-import kona.filters.ApiAuthenticationFilter;
 
 import static curacao.annotations.Route.Method.GET;
 
@@ -46,7 +44,7 @@ import static curacao.annotations.Route.Method.GET;
  * say) work on reload. Like the rest of the admin API it listens on localhost by default.
  */
 @Controller
-public final class Index {
+public final class Index extends AbstractController {
 
     private static final String TEMPLATE_ATTR_CONTEXT_PATH = "contextPath";
     private static final String TEMPLATE_ATTR_VITE = "vite";
@@ -63,8 +61,7 @@ public final class Index {
     }
 
     @Route(value = "^(?!/api/|/static/).*$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
+            methods = GET)
     public FreeMarkerContent index() {
         return KonaFreeMarkerContent.newHtmlBuilder("templates/index.ftl")
                 .withAttr(TEMPLATE_ATTR_CONTEXT_PATH, contextPath_)

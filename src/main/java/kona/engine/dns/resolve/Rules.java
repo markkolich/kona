@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -33,6 +33,8 @@ import kona.engine.net.Cidr;
 import java.net.InetAddress;
 import java.util.List;
 import java.util.stream.Stream;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * What Kona answers without asking upstream, and which upstream answers it won't pass on: the
@@ -69,6 +71,12 @@ public record Rules(
             "::/128");
 
     private static final List<Cidr> LOOPBACK = cidrs("127.0.0.0/8", "::1/128");
+
+    public Rules {
+        checkNotNull(localDomains, "Local domains cannot be null.");
+        checkNotNull(reservedDomains, "Reserved domains cannot be null.");
+        checkNotNull(rebindOkDomains, "Rebind ok domains cannot be null.");
+    }
 
     /**
      * Whether a reverse lookup of {@code address} stays here: it's in a private range.

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -45,7 +45,7 @@ public final class ChartsTest {
         final List<Long> here = minutes(0, 15, 2L);
         final List<Long> upstream = minutes(RateMeter.DAY_MINUTES - 1, RateMeter.DAY_MINUTES, 15L);
         final List<Long> blocked = minutes(0, 0, 0L);
-        final View.Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, here, upstream, blocked,
+        final Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, here, upstream, blocked,
                 minutes(0, RateMeter.DAY_MINUTES, -1L), minutes(0, 0, 0L), minutes(0, 0, 0L),
                 minutes(0, 0, 0L)), Charts.DAY_CHART);
         final String[] herePoints = day.here().split(" ");
@@ -74,7 +74,7 @@ public final class ChartsTest {
 
         micros[RateMeter.DAY_MINUTES - 1] = 40_000L;
         final List<Long> none = minutes(0, 0, 0L);
-        final View.Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, none, none, none,
+        final Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, none, none, none,
                 ImmutableList.copyOf(micros), minutes(0, 0, 0L), minutes(0, 0, 0L),
                 minutes(0, 0, 0L)), Charts.DAY_CHART);
         // Two subpaths, each a point drawn as a dot: 40 ms (the highest) at 70 / 1.25 = 56 up.
@@ -86,7 +86,7 @@ public final class ChartsTest {
     @Test
     public void drawsAQuietDayFlatTest() {
         final List<Long> none = minutes(0, 0, 0L);
-        final View.Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, none, none, none,
+        final Day day = Charts.day(new RateMeter.Day(RateMeter.MINUTE_MILLIS, none, none, none,
                 minutes(0, RateMeter.DAY_MINUTES, -1L), minutes(0, 0, 0L), minutes(0, 0, 0L),
                 minutes(0, 0, 0L)), Charts.DAY_CHART);
         for (final String point : day.blocked().split(" ")) {
@@ -102,12 +102,13 @@ public final class ChartsTest {
         final List<Long> firstQuarter = minutes(0, 15, 3L).subList(0, 15);
         final List<Long> quiet = minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60);
         final List<Long> lastHour = minutes(0, 60, 10L).subList(0, 60);
-        final List<Long> cached = ImmutableList.<Long>builder().addAll(firstQuarter)
+        final List<Long> cached = ImmutableList.<Long>builder()
+                .addAll(firstQuarter)
                 .addAll(quiet)
                 .addAll(lastHour)
                 .build();
         final List<Long> upstream = minutes(0, 15, 1L);
-        final View.CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
+        final CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
                 minutes(0, 0, 0L), minutes(0, 0, 0L), minutes(0, 0, -1L), cached, upstream, minutes(0, 0, 0L)),
                 Charts.DAY_CHART);
         assertEquals("98%", cache.day(), "645 of 660");
@@ -131,15 +132,17 @@ public final class ChartsTest {
         final List<Long> quiet = minutes(0, 0, 0L).subList(15, RateMeter.DAY_MINUTES - 60);
         final List<Long> hostsLastHour = minutes(0, 60, 3L).subList(0, 60);
         final List<Long> upstreamLastHour = minutes(0, 60, 1L).subList(0, 60);
-        final List<Long> hosts = ImmutableList.<Long>builder().addAll(firstQuarter)
+        final List<Long> hosts = ImmutableList.<Long>builder()
+                .addAll(firstQuarter)
                 .addAll(quiet)
                 .addAll(hostsLastHour)
                 .build();
-        final List<Long> upstream = ImmutableList.<Long>builder().addAll(firstQuarter)
+        final List<Long> upstream = ImmutableList.<Long>builder()
+                .addAll(firstQuarter)
                 .addAll(quiet)
                 .addAll(upstreamLastHour)
                 .build();
-        final View.CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
+        final CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
                 minutes(0, 0, 0L), minutes(0, 0, 0L), minutes(0, 0, -1L), minutes(0, 15, 2L), upstream, hosts),
                 Charts.DAY_CHART);
         // 30 from the cache, 195 from the hosts file and 75 by upstream: 300.
@@ -157,7 +160,7 @@ public final class ChartsTest {
 
     @Test
     public void drawsNoShareBeforeAnythingWasAnsweredTest() {
-        final View.CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
+        final CacheDay cache = Charts.cacheDay(new RateMeter.Day(RateMeter.MINUTE_MILLIS, minutes(0, 0, 0L),
                 minutes(0, 0, 0L), minutes(0, 0, 0L), minutes(0, 0, -1L), minutes(0, 0, 0L), minutes(0, 0, 0L),
                 minutes(0, 0, 0L)), Charts.DAY_CHART);
         assertEquals("–", cache.day());
@@ -178,10 +181,10 @@ public final class ChartsTest {
                 .collect(ImmutableList.toImmutableList());
         final UpstreamMeter.Day slow = new UpstreamMeter.Day("192.0.2.54:853", slowMicros,
                 minutes(RateMeter.DAY_MINUTES - 15, RateMeter.DAY_MINUTES, 1L), minutes(0, 1, 2L));
-        final View.UpstreamsDay upstreams = Charts.upstreamsDay(ImmutableList.of(fast, slow),
+        final UpstreamsDay upstreams = Charts.upstreamsDay(ImmutableList.of(fast, slow),
                 ImmutableList.of("192.0.2.53", "192.0.2.54"), Charts.DAY_CHART);
         assertEquals("50 ms", upstreams.scale(), "the highest, 40 ms, with room above it");
-        final View.UpstreamDay first = upstreams.servers().get(0);
+        final UpstreamDay first = upstreams.servers().get(0);
         assertEquals("192.0.2.53", first.server());
         assertEquals("server-0", first.name());
         assertEquals("20 ms", first.typical());
@@ -189,7 +192,7 @@ public final class ChartsTest {
         assertEquals("0", first.failed());
         assertTrue(first.line().startsWith("M0.0,43.0 L"), "20 ms is 28 of 70 up: " + first.line());
         assertEquals("", first.failures());
-        final View.UpstreamDay second = upstreams.servers().get(1);
+        final UpstreamDay second = upstreams.servers().get(1);
 
         assertEquals("server-1", second.name());
         assertEquals("40 ms", second.typical());

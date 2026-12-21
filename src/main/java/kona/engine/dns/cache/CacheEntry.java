@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -28,6 +28,8 @@ package kona.engine.dns.cache;
 
 import kona.engine.dns.Message;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * A cached answer, and what has become of it.
  *
@@ -42,6 +44,10 @@ import kona.engine.dns.Message;
         long expiresMillis,
         long failedMillis,
         boolean prefetched) {
+
+    /* package */ CacheEntry {
+        checkNotNull(message, "Message cannot be null.");
+    }
 
     /**
      * An answer just stored: no question for it has failed, and it hasn't been refreshed.

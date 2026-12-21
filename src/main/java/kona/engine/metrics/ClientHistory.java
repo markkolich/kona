@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -29,9 +29,12 @@ package kona.engine.metrics;
 import com.google.common.collect.ImmutableList;
 import kona.util.LruMap;
 
+import javax.annotation.Nullable;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * Each client's queries: every quarter of an hour of the last 24 hours, by where they were
@@ -72,9 +75,15 @@ public final class ClientHistory {
             long here,
             long upstream,
             long blocked,
-            List<Long> hereQuarters,
-            List<Long> upstreamQuarters,
-            List<Long> blockedQuarters) {
+            @Nullable List<Long> hereQuarters,
+            @Nullable List<Long> upstreamQuarters,
+            @Nullable List<Long> blockedQuarters) {
+
+        public Snapshot {
+            checkNotNull(client, "Client cannot be null.");
+            checkNotNull(firstSeen, "First seen cannot be null.");
+            checkNotNull(lastSeen, "Last seen cannot be null.");
+        }
 
         public long queries() {
             return here + upstream + blocked;

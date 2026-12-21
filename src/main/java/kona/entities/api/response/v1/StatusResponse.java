@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -26,12 +26,19 @@
 
 package kona.entities.api.response.v1;
 
+import com.fasterxml.jackson.annotation.JsonValue;
 import kona.components.config.ConfigSummary;
+import kona.engine.metrics.RateMeter;
+import kona.entities.api.response.ApiResponse;
 
+import javax.annotation.Nullable;
 import java.util.List;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
- * The bodies of {@code /api/v1/status}, {@code /api/v1/config}, and the API's errors.
+ * The bodies of {@code /api/v1/status}, {@code /api/v1/config}, {@code /api/v1/rate},
+ * {@code /api/v1/cache/refresh}, and the API's errors.
  */
 public final class StatusResponse {
 
@@ -54,7 +61,16 @@ public final class StatusResponse {
             String tcp,
             String transport,
             List<String> upstreams,
-            String upstreamTlsName) {
+            @Nullable String upstreamTlsName) implements ApiResponse {
+
+        public Status {
+            checkNotNull(version, "Version cannot be null.");
+            checkNotNull(buildNumber, "Build number cannot be null.");
+            checkNotNull(udp, "UDP cannot be null.");
+            checkNotNull(tcp, "TCP cannot be null.");
+            checkNotNull(transport, "Transport cannot be null.");
+            checkNotNull(upstreams, "Upstreams cannot be null.");
+        }
 
     }
 
@@ -62,7 +78,11 @@ public final class StatusResponse {
      * Every setting, grouped.
      */
     public record Configuration(
-            List<ConfigSummary.Section> sections) {
+            List<ConfigSummary.Section> sections) implements ApiResponse {
+
+        public Configuration {
+            checkNotNull(sections, "Sections cannot be null.");
+        }
 
     }
 
@@ -74,9 +94,25 @@ public final class StatusResponse {
      * DNSSEC records wanted or not).
      */
     public record Refreshed(
-            String name,
+            @Nullable String name,
             String type,
-            int copies) {
+            int copies) implements ApiResponse {
+
+        public Refreshed {
+            checkNotNull(type, "Type cannot be null.");
+        }
+
+    }
+
+    /**
+     * The query rate, as is: {@code engine/} knows nothing of API responses.
+     */
+    public record Rate(
+            @JsonValue RateMeter.Live live) implements ApiResponse {
+
+        public Rate {
+            checkNotNull(live, "Live cannot be null.");
+        }
 
     }
 
@@ -84,7 +120,11 @@ public final class StatusResponse {
      * A request the API can't answer.
      */
     public record Error(
-            String error) {
+            String error) implements ApiResponse {
+
+        public Error {
+            checkNotNull(error, "Error cannot be null.");
+        }
 
     }
 

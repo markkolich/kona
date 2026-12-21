@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -28,8 +28,11 @@ package kona.engine.dns.resolve;
 
 import kona.engine.dns.Message;
 
+import javax.annotation.Nullable;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * A query as a client sent it, copied out of the decoded message, which is released before any
@@ -50,16 +53,21 @@ public record Request(
         int id,
         int opcode,
         int questions,
-        String name,
+        @Nullable String name,
         int type,
         int dnsClass,
         boolean recursionDesired,
         int z,
-        Edns edns,
+        @Nullable Edns edns,
         long startNanos) {
 
     private static final int CD_BIT = 0x1;
     private static final int MAX_TCP_MESSAGE = 0xFFFF;
+
+    public Request {
+        checkNotNull(client, "Client cannot be null.");
+        checkNotNull(transport, "Transport cannot be null.");
+    }
 
     public enum Transport {
         UDP,
@@ -77,7 +85,7 @@ public record Request(
     public record Edns(
             int udpPayloadSize,
             boolean dnssecOk,
-            InetAddress clientSubnet) {
+            @Nullable InetAddress clientSubnet) {
 
     }
 

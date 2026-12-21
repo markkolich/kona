@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -43,12 +43,15 @@ import kona.engine.net.Cidr;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.annotation.Nullable;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * Answers queries the way dnsmasq did on the Pi: from the hosts file first; then, for names that
@@ -168,7 +171,12 @@ public final class Resolver {
     public record Local(
             Outcome outcome,
             Answer answer,
-            String detail) {
+            @Nullable String detail) {
+
+        public Local {
+            checkNotNull(outcome, "Outcome cannot be null.");
+            checkNotNull(answer, "Answer cannot be null.");
+        }
 
     }
 
@@ -180,8 +188,13 @@ public final class Resolver {
      */
     public record Preview(
             Outcome outcome,
-            String detail,
+            @Nullable String detail,
             List<String> answers) {
+
+        public Preview {
+            checkNotNull(outcome, "Outcome cannot be null.");
+            checkNotNull(answers, "Answers cannot be null.");
+        }
 
     }
 
@@ -208,6 +221,10 @@ public final class Resolver {
             long blockedFromCache,
             long prefetched,
             long expiredRefreshed) {
+
+        public Counters {
+            checkNotNull(outcomes, "Outcomes cannot be null.");
+        }
 
         public long queries() {
             return udp + tcp;

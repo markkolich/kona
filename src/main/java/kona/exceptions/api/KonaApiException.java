@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -26,18 +26,29 @@
 
 package kona.exceptions.api;
 
+import com.google.common.collect.Multimap;
 import curacao.exceptions.CuracaoException;
 
 /**
- * An API request Kona refuses, with its status: a route's filter throws one of these, and
- * {@code KonaApiExceptionResponseMapper} answers it as a JSON error.
+ * An API request Kona refuses, with its status: a route's filter or its controller method throws
+ * one of these, and {@code KonaApiExceptionResponseMapper} answers it as a JSON error.
  */
 public class KonaApiException extends CuracaoException.WithStatus {
 
     public KonaApiException(
             final int status,
             final String message) {
-        super(status, message, null);
+        super(status, message);
+    }
+
+    /**
+     * With headers for the response, e.g. a 401's {@code WWW-Authenticate}.
+     */
+    public KonaApiException(
+            final int status,
+            final Multimap<String, String> headers,
+            final String message) {
+        super(status, headers, message);
     }
 
 }

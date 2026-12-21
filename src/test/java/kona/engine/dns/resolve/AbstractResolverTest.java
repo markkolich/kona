@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -45,6 +45,8 @@ import org.junit.jupiter.api.BeforeEach;
 import java.net.InetSocketAddress;
 import java.util.List;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * What the resolver's tests share: a resolver without sockets, whose upstream is a fake that
  * records what it's asked and answers when told to, and helpers to ask it and read what it did.
@@ -78,6 +80,12 @@ public abstract class AbstractResolverTest {
             int type,
             Request.Edns edns,
             Resolver.Upstream.Callback callback) {
+
+        protected Asked {
+            checkNotNull(name, "Name cannot be null.");
+            checkNotNull(edns, "EDNS cannot be null.");
+            checkNotNull(callback, "Callback cannot be null.");
+        }
 
     }
 

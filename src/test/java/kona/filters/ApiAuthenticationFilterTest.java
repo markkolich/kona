@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -26,6 +26,7 @@
 
 package kona.filters;
 
+import com.google.common.collect.ImmutableListMultimap;
 import com.google.common.net.HttpHeaders;
 import curacao.context.CuracaoContext;
 import curacao.core.servlet.HttpRequest;
@@ -38,6 +39,7 @@ import org.mockito.Mockito;
 import javax.annotation.Nullable;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public final class ApiAuthenticationFilterTest {
@@ -59,7 +61,8 @@ public final class ApiAuthenticationFilterTest {
 
     /**
      * Anyone else gets a 401 and the challenge that makes a browser ask for a username and
-     * password, and nothing is left on the context.
+     * password, both on the exception (the filter writes nothing to the response), and nothing is
+     * left on the context.
      */
     @Test
     public void asksAnyoneElseToLogInTest() {
@@ -67,9 +70,12 @@ public final class ApiAuthenticationFilterTest {
             final HttpResponse response = Mockito.mock(HttpResponse.class);
             final CuracaoContext context = context(authorization, response);
 
-            assertThrows(ApiUnauthorizedException.class, () -> filter().filter(context), authorization);
+            final ApiUnauthorizedException e =
+                    assertThrows(ApiUnauthorizedException.class, () -> filter().filter(context), authorization);
 
-            Mockito.verify(response).addHeader(HttpHeaders.WWW_AUTHENTICATE, CHALLENGE);
+            assertEquals(ImmutableListMultimap.of(HttpHeaders.WWW_AUTHENTICATE, CHALLENGE), e.getHeaders(),
+                    authorization);
+            Mockito.verifyNoInteractions(response);
             Mockito.verify(context, Mockito.never()).setProperty(Mockito.anyString(), Mockito.any());
         }
     }

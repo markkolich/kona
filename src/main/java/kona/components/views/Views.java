@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -34,6 +34,7 @@ import curacao.annotations.Component;
 import curacao.annotations.Injectable;
 import kona.components.dns.DnsConfig;
 import kona.components.dns.DnsServer;
+import kona.components.dns.HostsFileStatus;
 import kona.engine.dns.Names;
 import kona.engine.dns.RecordTypes;
 import kona.engine.dns.loop.NettyLoop;
@@ -59,8 +60,10 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
- * Builds each page's {@link View} record from the {@link DnsServer}: reads what it needs on the
+ * Builds each page's record (in this package) from the {@link DnsServer}: reads what it needs on the
  * DNS loop in one go, then formats it on the caller's thread.
  */
 @Component
@@ -122,17 +125,7 @@ public final class Views {
         diagnosticsPage_ = new DiagnosticsPage(dns);
     }
 
-    private record OverviewData(
-            Resolver.Counters counters,
-            RateMeter.Snapshot rate,
-            RateMeter.Day day,
-            List<UpstreamMeter.Day> upstreams,
-            List<QueryLog.QueryEvent> events,
-            EtcHosts hosts) {
-
-    }
-
-    public View.Overview overview() throws Exception {
+    public Overview overview() throws Exception {
         final OverviewData data = dns_.call(this::overviewData);
         final Resolver.Counters counters = data.counters();
         final long queries = counters.queries();
@@ -154,14 +147,14 @@ public final class Views {
         final String median = forwarded.isEmpty() ? "–" : Formats.latency(forwarded.get(forwarded.size() / 2));
         final String medianOf = forwarded.isEmpty() ? "nothing forwarded yet"
                 : "median of the last " + Formats.count(forwarded.size()) + " forwarded";
-        final List<View.Tile> tiles = ImmutableList.of(
-                new View.Tile("Queries, last minute", Formats.count(rate.lastMinute()), "", perSecond),
-                new View.Tile("Answered here", Formats.share(here, queries), "", answeredHere),
-                new View.Tile("Blocked", Formats.share(blockedHere + blockedUpstream, queries), "", blocked),
-                new View.Tile("Upstream", median, "", medianOf));
+        final List<Tile> tiles = ImmutableList.of(
+                new Tile("Queries, last minute", Formats.count(rate.lastMinute()), "", perSecond),
+                new Tile("Answered here", Formats.share(here, queries), "", answeredHere),
+                new Tile("Blocked", Formats.share(blockedHere + blockedUpstream, queries), "", blocked),
+                new Tile("Upstream", median, "", medianOf));
 
         final List<QueryLog.QueryEvent> events = data.events();
-        final List<View.Query> recent = events.subList(Math.max(0, events.size() - RECENT), events.size())
+        final List<Query> recent = events.subList(Math.max(0, events.size() - RECENT), events.size())
                 .reversed()
                 .stream()
                 .map(e -> query(e, data.hosts()))
@@ -176,7 +169,7 @@ public final class Views {
         final List<String> servers = dns_.getUpstreams().stream()
                 .map(Formats::upstream)
                 .collect(ImmutableList.toImmutableList());
-        return new View.Overview(Formats.duration(Duration.between(dns_.getStartedAt(), Instant.now())),
+        return new Overview(Formats.duration(Duration.between(dns_.getStartedAt(), Instant.now())),
                 BuildVersion.getInstance().getBuildNumber(), tiles, Charts.day(data.day(), Charts.DAY_CHART),
                 Charts.cacheDay(data.day(), Charts.DAY_CHART),
                 Charts.upstreamsDay(data.upstreams(), servers, Charts.DAY_CHART), recent,
@@ -197,46 +190,51 @@ public final class Views {
             List<QueryLog.QueryEvent> events,
             EtcHosts hosts) {
 
+        private QueriesData {
+            checkNotNull(events, "Events cannot be null.");
+            checkNotNull(hosts, "Hosts cannot be null.");
+        }
+
     }
 
     /**
      * The queries after {@code after}, oldest first; the newest {@code limit} of them.
      */
-    public View.Queries queries(
+    public Queries queries(
             final long after,
             final int limit) throws Exception {
         final int bounded = Math.clamp(limit, 1, MAX_QUERIES);
         final QueriesData data = dns_.call(() -> queriesData(after, bounded));
 
-        return new View.Queries(data.newest(), data.events().stream()
+        return new Queries(data.newest(), data.events().stream()
                 .map(e -> query(e, data.hosts()))
                 .collect(ImmutableList.toImmutableList()));
     }
 
-    public View.HostsFile hosts() {
-        final DnsServer.HostsFile file = dns_.getHostsFile();
+    public HostsFile hosts() {
+        final HostsFileStatus file = dns_.getHostsFile();
         final EtcHosts.Stats stats = file.hosts().stats();
         final DnsConfig config = dns_.getConfig();
         final Duration interval = config.getHostsReloadInterval();
-        final ImmutableList.Builder<View.Row> rows = ImmutableList.builder();
-        rows.add(new View.Row("Names", Formats.count(stats.names())));
-        rows.add(new View.Row("Blocked names", Formats.count(stats.blockedNames()) + " ("
+        final ImmutableList.Builder<Row> rows = ImmutableList.builder();
+        rows.add(new Row("Names", Formats.count(stats.names())));
+        rows.add(new Row("Blocked names", Formats.count(stats.blockedNames()) + " ("
                 + Formats.share(stats.blockedNames(), stats.names()) + ")"));
-        rows.add(new View.Row("Lines", Formats.count(stats.lines())));
+        rows.add(new Row("Lines", Formats.count(stats.lines())));
         if (stats.skippedLines() + stats.skippedNames() > 0) {
-            rows.add(new View.Row("Skipped", Formats.count(stats.skippedLines()) + " lines and "
+            rows.add(new Row("Skipped", Formats.count(stats.skippedLines()) + " lines and "
                     + Formats.count(stats.skippedNames()) + " names that couldn't be read"));
         }
 
         if (file.modified() != null) {
-            rows.add(new View.Row("Last changed", WHEN.format(file.modified())));
-            rows.add(new View.Row("Size", Formats.count(file.size()) + " bytes"));
+            rows.add(new Row("Last changed", WHEN.format(file.modified())));
+            rows.add(new Row("Size", Formats.count(file.size()) + " bytes"));
         }
 
-        rows.add(new View.Row("Read", WHEN.format(file.readAt()) + ", in " + file.millis() + " ms"));
-        rows.add(new View.Row("Answers' TTL", Formats.duration(config.getHostsTtl())));
+        rows.add(new Row("Read", WHEN.format(file.readAt()) + ", in " + file.millis() + " ms"));
+        rows.add(new Row("Answers' TTL", Formats.duration(config.getHostsTtl())));
 
-        return new View.HostsFile(config.getHostsFile().toString(), rows.build(),
+        return new HostsFile(config.getHostsFile().toString(), rows.build(),
                 interval.isZero() || interval.isNegative() ? "never: changes need a restart"
                         : "every " + Formats.duration(interval) + "; changes apply without a restart",
                 file.error());
@@ -245,7 +243,7 @@ public final class Views {
     /**
      * How Kona would answer {@code name}'s {@code type} records now.
      */
-    public View.Lookup lookup(
+    public Lookup lookup(
             final String name,
             final int type) throws Exception {
         final String normalized = Names.normalize(name.trim());
@@ -259,7 +257,7 @@ public final class Views {
                 ? preview.detail() + " (" + upstreams + ")"
                 : preview.detail();
 
-        return new View.Lookup(normalized, RecordTypes.name(type), outcome.getId(), outcome.getLabel(), detail,
+        return new Lookup(normalized, RecordTypes.name(type), outcome.getId(), outcome.getLabel(), detail,
                 preview.answers());
     }
 
@@ -267,7 +265,7 @@ public final class Views {
      * What the cache holds: the newest {@code limit} answers that {@code show} lists whose name or
      * records contain {@code filter}, and counts over everything held.
      */
-    public View.Cache cache(
+    public Cache cache(
             final String filter,
             final CacheShow show,
             final int limit) throws Exception {
@@ -286,7 +284,7 @@ public final class Views {
         return dns_.call(() -> dns_.getResolver().refresh(name, type));
     }
 
-    public View.Diagnostics diagnostics() throws Exception {
+    public Diagnostics diagnostics() throws Exception {
         return diagnosticsPage_.diagnostics();
     }
 
@@ -294,27 +292,27 @@ public final class Views {
      * Every client that has asked anything since Kona started, the busiest in the last 24 hours
      * first.
      */
-    public View.Clients clients() throws Exception {
+    public Clients clients() throws Exception {
         final ClientsData data = dns_.call(this::clientsData);
         final Instant now = Instant.now();
         final Comparator<ClientHistory.Snapshot> busiestFirst = Comparator
                 .comparingLong(ClientHistory.Snapshot::lastDay)
                 .reversed()
                 .thenComparing(ClientHistory.Snapshot::client);
-        final List<View.ClientRow> rows = data.clients().stream()
+        final List<ClientRow> rows = data.clients().stream()
                 .sorted(busiestFirst)
                 .map(c -> clientRow(c, data.hosts(), now))
                 .collect(ImmutableList.toImmutableList());
         final String note = "Every client answered since " + WHEN.format(dns_.getStartedAt())
                 + ", kept in memory (the " + Formats.count(ClientHistory.MAX_CLIENTS) + " heard from most recently).";
 
-        return new View.Clients(rows, note);
+        return new Clients(rows, note);
     }
 
     /**
      * One client's page, or empty if it hasn't asked anything since Kona started.
      */
-    public Optional<View.ClientDetail> client(
+    public Optional<ClientDetail> client(
             final String address) throws Exception {
         final ClientData data = dns_.call(() -> clientData(address));
         if (data.client().isEmpty()) {
@@ -332,18 +330,18 @@ public final class Views {
         final String hereDetail = "hosts file, cache and local names";
         final String blockedDetail = Formats.count(blockedDay) + " in 24 hours";
         final String firstSeen = "first seen " + WHEN.format(client.firstSeen());
-        final List<View.Tile> tiles = ImmutableList.of(
-                new View.Tile("Queries, 24 hours", Formats.count(lastDay), "", sinceStart),
-                new View.Tile("Answered here", Formats.share(hereDay, lastDay), "", hereDetail),
-                new View.Tile("Blocked", Formats.share(blockedDay, lastDay), "", blockedDetail),
-                new View.Tile("Last seen", ago(client.lastSeen(), Instant.now()), "", firstSeen));
-        final List<View.Query> recent = events.subList(Math.max(0, events.size() - CLIENT_RECENT), events.size())
+        final List<Tile> tiles = ImmutableList.of(
+                new Tile("Queries, 24 hours", Formats.count(lastDay), "", sinceStart),
+                new Tile("Answered here", Formats.share(hereDay, lastDay), "", hereDetail),
+                new Tile("Blocked", Formats.share(blockedDay, lastDay), "", blockedDetail),
+                new Tile("Last seen", ago(client.lastSeen(), Instant.now()), "", firstSeen));
+        final List<Query> recent = events.subList(Math.max(0, events.size() - CLIENT_RECENT), events.size())
                 .reversed()
                 .stream()
                 .map(e -> query(e, data.hosts()))
                 .collect(ImmutableList.toImmutableList());
 
-        return Optional.of(new View.ClientDetail(address, clientName(address, data.hosts()), tiles,
+        return Optional.of(new ClientDetail(address, clientName(address, data.hosts()), tiles,
                 clientDay(client, Charts.DAY_CHART), recent,
                 "its last " + Formats.count(events.size()) + " queries in the query log",
                 top(events, QueryLog.QueryEvent::name, e -> true, null),
@@ -355,12 +353,23 @@ public final class Views {
             List<ClientHistory.Snapshot> clients,
             EtcHosts hosts) {
 
+        private ClientsData {
+            checkNotNull(clients, "Clients cannot be null.");
+            checkNotNull(hosts, "Hosts cannot be null.");
+        }
+
     }
 
     private record ClientData(
             Optional<ClientHistory.Snapshot> client,
             List<QueryLog.QueryEvent> events,
             EtcHosts hosts) {
+
+        private ClientData {
+            checkNotNull(client, "Client cannot be null.");
+            checkNotNull(events, "Events cannot be null.");
+            checkNotNull(hosts, "Hosts cannot be null.");
+        }
 
     }
 
@@ -401,19 +410,19 @@ public final class Views {
         return new ClientData(clients.snapshot(NettyLoop.now(), address), log.all(), resolver.getHosts());
     }
 
-    private View.ClientRow clientRow(
+    private ClientRow clientRow(
             final ClientHistory.Snapshot client,
             final EtcHosts hosts,
             final Instant now) {
         final String blockedShare = Formats.share(sum(client.blockedQuarters()), client.lastDay());
-        return new View.ClientRow(client.client(), clientName(client.client(), hosts), WHEN.format(client.lastSeen()),
+        return new ClientRow(client.client(), clientName(client.client(), hosts), WHEN.format(client.lastSeen()),
                 ago(client.lastSeen(), now), Formats.count(client.lastDay()), blockedShare,
                 clientDay(client, Charts.CLIENT_ROW_CHART));
     }
 
-    private static View.Day clientDay(
+    private static Day clientDay(
             final ClientHistory.Snapshot client,
-            final View.Chart chart) {
+            final Chart chart) {
         return Charts.day(client.hereQuarters(), client.upstreamQuarters(), client.blockedQuarters(), null, chart);
     }
 
@@ -428,11 +437,11 @@ public final class Views {
         return values.stream().mapToLong(Long::longValue).sum();
     }
 
-    private View.Query query(
+    private Query query(
             final QueryLog.QueryEvent event,
             final EtcHosts hosts) {
         final Outcome outcome = event.outcome();
-        return new View.Query(event.seq(), QUERY_TIME.format(event.time()), event.client(),
+        return new Query(event.seq(), QUERY_TIME.format(event.time()), event.client(),
                 clientName(event.client(), hosts), event.transport(), event.name(), event.type(),
                 outcome.getId(), outcome.getLabel(), event.rcode(), event.answers(),
                 event.upstream(), Formats.latency(event.micros()), event.detail());
@@ -460,7 +469,7 @@ public final class Views {
                 .orElse(null);
     }
 
-    private List<View.Top> top(
+    private List<Top> top(
             final List<QueryLog.QueryEvent> events,
             final Function<QueryLog.QueryEvent, String> key,
             final Predicate<QueryLog.QueryEvent> filter,
@@ -479,7 +488,7 @@ public final class Views {
         return counts.entrySet().stream()
                 .sorted(mostFirst)
                 .limit(TOP)
-                .map(e -> new View.Top(e.getKey(), clientNames == null ? null : clientName(e.getKey(), clientNames),
+                .map(e -> new Top(e.getKey(), clientNames == null ? null : clientName(e.getKey(), clientNames),
                         e.getValue(), Formats.share(e.getValue(), total)))
                 .collect(ImmutableList.toImmutableList());
     }

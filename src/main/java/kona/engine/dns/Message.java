@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.OptionalLong;
 import java.util.function.LongUnaryOperator;
 
+import static com.google.common.base.Preconditions.checkNotNull;
 import static kona.engine.dns.RecordData.address;
 import static kona.engine.dns.RecordData.summary;
 import static kona.engine.dns.WireFormat.encodeName;
@@ -129,6 +130,10 @@ public final class Message {
             int dnsClass,
             int nameOffset,
             int end) {
+
+        public Question {
+            checkNotNull(name, "Name cannot be null.");
+        }
 
     }
 

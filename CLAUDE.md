@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with this repository.
 
 ## Project Overview
 
-Kona: a DNS server for the home network, a replacement for dnsmasq. Java 25, Curacao 8.1.0 on
+Kona: a DNS server for the home network, a replacement for dnsmasq. Java 25, Curacao 9.0.0 on
 Jetty 12 (EE11), Netty 4.2 for all DNS I/O, single fat JAR. It answers names in `/etc/hosts` (the LAN's
 names and any blocklist kept there) itself, forwards everything else upstream (NextDNS, say), and serves
 a Vue control panel that shows every query live.
@@ -129,7 +129,8 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     allowed client's quarter hours of the last 24 hours by series, at most 512 clients, the quietest
     dropped), `Outcome`. Saved across restarts with `kona.state.dir` (below); `QueryLog.after` skips slots
     nothing has filled, as a restore into a larger `query-log.size` leaves.
-- `components/views/` is the pages' one model: `Views` builds each page's record in `View`, formatted by
+- `components/views/` is the pages' one model: one record per file (`package-info.java` describes them),
+  which `Views` builds (with `CachePage` and `DiagnosticsPage`), formatted by
   `Formats`, with the 24-hour charts as SVG points from `Charts`, and `controllers/api/v1/Dashboard` serves
   them: `/overview`, `/rate`, `/queries` (`?after=<seq>&limit=`), `/clients`, `/clients/{address}`
   (percent-encoded; 404 for a client not heard from), `/cache` (`?filter=&show=&limit=`: what the cache
@@ -140,6 +141,19 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   Kona would answer, asking no one), `/diagnostics`. `controllers/api/v1/Status` serves `/status` and `/config`
   (`components/config/ConfigSummary`, each setting with its source; the dnsmasq option each replaces is
   in its comment in `application.conf`, not on the page).
+- An API route returns its record as is: the records under `entities/api/response/v1` and the page
+  records in `components/views/` implement the marker `entities/api/response/ApiResponse`, which
+  `mappers/response/api/KonaApiResponseMapper` renders as a 200 of UTF-8 JSON. `engine/`'s
+  `RateMeter.Live` stays free of it: `StatusResponse.Rate` wraps it with `@JsonValue`, so the JSON is
+  the meter's own. A failure is thrown, never returned: an `exceptions/api/KonaApiException`
+  (`ApiBadRequestException`, `ApiNotFoundException`), which `KonaApiExceptionResponseMapper` renders as
+  `{"error":"<message>"}` with its status. Both mappers extend curacao-jackson's,
+  given `KonaJacksonObjectMapper`'s mapper: the record mapper is only a constructor on
+  `AbstractJacksonReturnTypeMapper`, and the exception mapper is an `AbstractJacksonExceptionMapper`, which
+  sends the exception's own status and headers with the body `toError` returns; if `toError` throws
+  or returns null, Curacao logs an ERROR and sends the status and headers without a body. No route returns a `ResponseEntity`, so there is no
+  mapper for one. A route never returns null: Curacao neither renders nor completes a null result, so the
+  request hangs until the async timeout.
 - **Front end**: `controllers/Index` renders `templates/index.ftl` for every GET
   outside `/api/` and `/static/`; the Vue 3 + vue-router app in `src/main/webapp/vue` (Vite 8) mounts on `#app`.
   `ViteManifest` reads `static/app/manifest.json` or points at the Vite dev server. Pages: `/` (overview:
@@ -203,28 +217,29 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   list is checked against it, and the option never goes upstream (Kona's upstream OPT is its own).
   `ClientSubnetEndToEndTest`.
 - DNS rebinding: a page can point a name of its own at Kona's address and then read the API as its own
-  site, but its requests still carry that name. Every API route lists `filters = AllowedHostFilter.class`
-  (`filters/`: the import control bars `controllers/` and `components/` from Curacao's `mappers`
-  packages), which refuses a `Host` (port stripped, lower cased) not in `kona.api.allowed-hosts` with a
+  site, but its requests still carry that name. Every controller extends `controllers/AbstractController`,
+  whose `@Controller(filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})` Curacao runs on
+  each of its subclasses' routes, before a route's own filters. `AllowedHostFilter` refuses a `Host` (port stripped, lower cased) not in `kona.api.allowed-hosts` with a
   403, as JSON through `mappers/response/api/KonaApiExceptionResponseMapper` (`{"error":"Invalid Host"}`,
-  which on purpose says nothing of what's allowed or where that's set); `@Controller` has no
-  filters of its own, so give each new route the filter. Index is filtered too: it holds no data, but a
+  which on purpose says nothing of what's allowed or where that's set). A new controller extends
+  `AbstractController`; a subclass can't drop its filters. Index is filtered too: it holds no data, but a
   host missing from the list then gets a 403, not a page whose every API call fails. A device that gets
   "Invalid Host" opened Kona at a name missing from `kona.api.allowed-hosts`.
   The JDK HttpClient can't set `Host`: `AllowedHostFilterTest` mocks it, and
   `StatusPagesEndToEndTest.refusesARequestAddressedToAnotherHostTest` sends raw HTTP over a socket.
-- HTTP Basic: every route lists `ApiAuthenticationFilter` after `AllowedHostFilter` (and before
-  `JsonContentTypeFilter` on `/cache/refresh`), so a foreign Host gets its 403 before any prompt and
+- HTTP Basic: `AbstractController` lists `ApiAuthenticationFilter` after `AllowedHostFilter`, and
+  `/cache/refresh`'s own `JsonContentTypeFilter` runs after both, so a foreign Host gets its 403 before any prompt and
   someone not logged in a 401 before any 415. The filter runs before Curacao maps a route's arguments,
-  so nothing of a request is read for someone not logged in; anyone else gets a JSON 401 with
-  `WWW-Authenticate: Basic realm="Kona", charset="UTF-8"` (what makes a browser prompt), and the user
+  so nothing of a request is read for someone not logged in; anyone else gets a JSON 401, an `ApiUnauthorizedException` that carries
+  `WWW-Authenticate: Basic realm="Kona", charset="UTF-8"` (what makes a browser prompt) for the
+  exception mapper to send, so the filter writes nothing to the response, and the user
   let in is left under `ApiAuthenticationFilter.USER_PROPERTY`. `components/api/ApiAuthenticator` checks
   `kona.api.users` (bcrypt hashes from `tools/HashPassword.java`, via kolich-security's `PasswordHasher`;
   jbcrypt is declared because it's optional there) and remembers a login that matched as a keyed digest,
   since bcrypt is slow on purpose and the pages poll every second or so; an unknown name is checked
   against a user's hash all the same, so timing doesn't tell names apart. No users means every request
-  gets a 401. `controllers/RoutesTest` checks every route's filters by reflection (update its count with
-  a new route); `LoginEndToEndTest`; test helpers log in through `AbstractEndToEndTest.loggedIn`.
+  gets a 401. `controllers/RoutesTest` checks that every controller extends `AbstractController` (update its
+  count with a new controller); `LoginEndToEndTest` that the filters run on a route of each; test helpers log in through `AbstractEndToEndTest.loggedIn`.
 - Log query names (peer-supplied) through `util/Logs.safe`, never raw. Kona logs no individual queries;
   the query log and pages show them.
 
@@ -236,6 +251,19 @@ non-exception classes are `final`, method/record parameters start on a new line,
 exactly 8 more than the statement (never deeper: extract a local instead), fields before nested types,
 `/* package */` on package-private members, Javadoc summary sentences end with a period, overloads next to
 each other, method names of two characters or more, and the MIT license header is on every `.java` file.
+Records: built with `new X(...)`; an `of(...)` only where it does work the constructor doesn't
+(defaults, fewer arguments: `Answer.of`), and no `from<Source>(...)`: a record never knows the type it is
+built from, the caller maps (`Status` maps the `DnsServer` for `/status`). Each record's compact
+constructor checks every reference component that isn't `@Nullable` (`checkNotNull(x, "X cannot be
+null.")`), the state file's `*Json` records too (Jackson builds them through it): there, a field
+`StateFile.fromJson` reads as possibly missing (`orEmpty`, a null check) is `@Nullable`, the rest are
+required, and a file missing one fails to read and starts afresh, as before. `CacheRefreshRequest`, which
+only Jackson builds and `Dashboard` validates, has no checks, so its 400s stay the same. Mark a component
+`@Nullable` when it can be null (its Javadoc says so) or the constructor throws at runtime.
+Builders: every setter and the `build()` go on a line of their own, however short the chain; only what makes
+the builder stays on the first line (`new Foobar.Builder(type)`, then `.setBody(body)`, then `.build()`). A
+builder held in a local is finished with a plain `names.build()`.
+
 Collections: Guava `Immutable*` wherever possible, `Lists.newArrayList()` / `Maps.newHashMap()` /
 `Sets.newHashSet()` otherwise. Use `foobar`-style placeholder names in tests. The style these rules enforce, and the parts no rule can
 check, are written down in `CODESTYLE.md` at the root of kolich-parent: read it before writing new code.

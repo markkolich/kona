@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -29,6 +29,7 @@ package kona.components.views;
 import com.google.common.collect.ImmutableList;
 import com.kolich.buildversion.BuildVersion;
 import kona.components.dns.DnsServer;
+import kona.engine.dns.cache.CacheStats;
 import kona.engine.dns.cache.ResponseCache;
 import kona.engine.dns.loop.NettyLoop;
 import kona.engine.dns.resolve.Resolver;
@@ -41,6 +42,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * The diagnostics page for {@link Views}: the server, every count since startup, the cache's
  * counts, and each upstream server's.
@@ -51,12 +54,18 @@ import java.util.List;
 
     private record DiagnosticsData(
             Resolver.Counters counters,
-            ResponseCache.Stats cache,
+            CacheStats cache,
             List<Forwarder.ServerStats.Snapshot> upstreams,
             int open,
             long refused,
             long logged,
             int logCapacity) {
+
+        private DiagnosticsData {
+            checkNotNull(counters, "Counters cannot be null.");
+            checkNotNull(cache, "Cache cannot be null.");
+            checkNotNull(upstreams, "Upstreams cannot be null.");
+        }
 
     }
 
@@ -65,7 +74,7 @@ import java.util.List;
         dns_ = dns;
     }
 
-    /* package */ View.Diagnostics diagnostics() throws Exception {
+    /* package */ Diagnostics diagnostics() throws Exception {
         final DiagnosticsData data = dns_.call(this::diagnosticsData);
         final BuildVersion build = BuildVersion.getInstance();
         final String up = Formats.duration(Duration.between(dns_.getStartedAt(), Instant.now())) + ", since "
@@ -76,47 +85,47 @@ import java.util.List;
         final String logged = Formats.count(Math.min(data.logged(), data.logCapacity())) + " of "
                 + Formats.count(data.logCapacity()) + " kept";
         final String java = System.getProperty("java.runtime.version", System.getProperty("java.version"));
-        final List<View.Row> server = ImmutableList.of(
-                new View.Row("Version", build.getVersion() + " (" + build.getBuildNumber() + ")"),
-                new View.Row("Up", up),
-                new View.Row("Listening", listening),
-                new View.Row("Socket transport", dns_.getTransport()),
-                new View.Row("TCP connections", connections),
-                new View.Row("Query log", logged),
-                new View.Row("Java", java));
+        final List<Row> server = ImmutableList.of(
+                new Row("Version", build.getVersion() + " (" + build.getBuildNumber() + ")"),
+                new Row("Up", up),
+                new Row("Listening", listening),
+                new Row("Socket transport", dns_.getTransport()),
+                new Row("TCP connections", connections),
+                new Row("Query log", logged),
+                new Row("Java", java));
 
         final Resolver.Counters counters = data.counters();
         final long queries = counters.queries();
-        final ImmutableList.Builder<View.Row> rows = ImmutableList.builder();
-        rows.add(new View.Row("Queries", Formats.count(queries) + " (" + Formats.count(counters.udp()) + " UDP, "
+        final ImmutableList.Builder<Row> rows = ImmutableList.builder();
+        rows.add(new Row("Queries", Formats.count(queries) + " (" + Formats.count(counters.udp()) + " UDP, "
                 + Formats.count(counters.tcp()) + " TCP)"));
         for (final Outcome outcome : Outcome.values()) {
             final long count = counters.count(outcome);
-            rows.add(new View.Row(capitalize(outcome.getLabel()), Formats.count(count) + " ("
+            rows.add(new Row(capitalize(outcome.getLabel()), Formats.count(count) + " ("
                     + Formats.share(count, queries) + ")"));
         }
 
-        rows.add(new View.Row("Not a query (dropped)", Formats.count(counters.malformed())));
-        rows.add(new View.Row("Failed on a bug (logged)", Formats.count(counters.failed())));
-        rows.add(new View.Row("Waiting on upstream", String.valueOf(counters.pending())));
-        rows.add(new View.Row("Refreshed before expiry (prefetch)", Formats.count(counters.prefetched())));
-        rows.add(new View.Row("Served stale, then refreshed", Formats.count(counters.expiredRefreshed())));
+        rows.add(new Row("Not a query (dropped)", Formats.count(counters.malformed())));
+        rows.add(new Row("Failed on a bug (logged)", Formats.count(counters.failed())));
+        rows.add(new Row("Waiting on upstream", String.valueOf(counters.pending())));
+        rows.add(new Row("Refreshed before expiry (prefetch)", Formats.count(counters.prefetched())));
+        rows.add(new Row("Served stale, then refreshed", Formats.count(counters.expiredRefreshed())));
 
-        final ResponseCache.Stats cache = data.cache();
+        final CacheStats cache = data.cache();
         final String hits = Formats.count(cache.hits()) + " (" + Formats.share(cache.hits(),
                 cache.hits() + cache.misses()) + ")";
-        final List<View.Row> cacheRows = ImmutableList.of(
-                new View.Row("Answers held", Formats.count(cache.size()) + " of " + Formats.count(cache.capacity())),
-                new View.Row("Of those, expired, kept to serve stale", Formats.count(cache.expired())),
-                new View.Row("Hits", hits),
-                new View.Row("Misses", Formats.count(cache.misses())),
-                new View.Row("Stored", Formats.count(cache.stored())),
-                new View.Row("Evicted early", Formats.count(cache.evicted())));
+        final List<Row> cacheRows = ImmutableList.of(
+                new Row("Answers held", Formats.count(cache.size()) + " of " + Formats.count(cache.capacity())),
+                new Row("Of those, expired, kept to serve stale", Formats.count(cache.expired())),
+                new Row("Hits", hits),
+                new Row("Misses", Formats.count(cache.misses())),
+                new Row("Stored", Formats.count(cache.stored())),
+                new Row("Evicted early", Formats.count(cache.evicted())));
 
-        final List<View.Upstream> upstreams = data.upstreams().stream()
-                .map(DiagnosticsPage::upstream)
+        final List<Upstream> upstreams = data.upstreams().stream()
+                .map(DiagnosticsPage::toUpstream)
                 .collect(ImmutableList.toImmutableList());
-        return new View.Diagnostics(server, rows.build(), cacheRows, upstreams);
+        return new Diagnostics(server, rows.build(), cacheRows, upstreams);
     }
 
     /**
@@ -133,21 +142,24 @@ import java.util.List;
                 tcpFrontend.getOpen(), tcpFrontend.getRefused(), log.newest(), log.capacity());
     }
 
-    private static View.Upstream upstream(
+    private static String capitalize(
+            final String label) {
+        return label.isEmpty() ? label : Character.toUpperCase(label.charAt(0)) + label.substring(1);
+    }
+
+    /**
+     * One upstream server's counters, formatted for display.
+     */
+    private static Upstream toUpstream(
             final Forwarder.ServerStats.Snapshot u) {
         final String won = Formats.count(u.won()) + " (" + Formats.share(u.won(), u.sent()) + ")";
         final String rtt = u.smoothedMicros() < 0 ? "–" : Formats.latency(u.smoothedMicros());
         final String connections = u.tlsName() == null ? null
                 : Formats.count(u.connections()) + " (" + Formats.count(u.connectFailures()) + " failed)";
 
-        return new View.Upstream(Formats.server(u.server(), u.tlsName()), Formats.count(u.sent()), won,
+        return new Upstream(Formats.server(u.server(), u.tlsName()), Formats.count(u.sent()), won,
                 Formats.count(u.errors()), Formats.count(u.timeouts()), Formats.count(u.rejected()),
                 Formats.count(u.tcp()), connections, rtt);
-    }
-
-    private static String capitalize(
-            final String label) {
-        return label.isEmpty() ? label : Character.toUpperCase(label.charAt(0)) + label.substring(1);
     }
 
 }

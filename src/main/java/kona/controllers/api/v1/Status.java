@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -32,16 +32,13 @@ import com.kolich.buildversion.BuildVersion;
 import curacao.annotations.Controller;
 import curacao.annotations.Injectable;
 import curacao.annotations.Route;
-import kona.components.KonaJacksonObjectMapper;
 import kona.components.config.ConfigSummary;
 import kona.components.dns.DnsServer;
-import kona.controllers.api.AbstractApiController;
-import kona.entities.api.response.ApiResponseEntity;
+import kona.controllers.AbstractController;
 import kona.entities.api.response.v1.StatusResponse;
-import kona.filters.AllowedHostFilter;
-import kona.filters.ApiAuthenticationFilter;
 
 import java.net.InetSocketAddress;
+import java.util.List;
 
 import static curacao.annotations.Route.Method.GET;
 
@@ -54,48 +51,45 @@ import static curacao.annotations.Route.Method.GET;
  * </pre>
  */
 @Controller
-public final class Status extends AbstractApiController {
+public final class Status extends AbstractController {
 
     private final DnsServer dns_;
     private final ConfigSummary configSummary_;
 
     @Injectable
     public Status(
-            final KonaJacksonObjectMapper konaJacksonObjectMapper,
             final DnsServer dns,
             final ConfigSummary configSummary) {
-        super(konaJacksonObjectMapper);
         dns_ = dns;
         configSummary_ = configSummary;
     }
 
     @Route(value = "^/api/v1/status$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public ApiResponseEntity<StatusResponse.Status> status() {
+            methods = GET)
+    public StatusResponse.Status status() {
         final BuildVersion buildVersion = BuildVersion.getInstance();
         final String tlsName = dns_.getForwarder().getTlsName().orElse(null);
+        final List<String> upstreams = dns_.getUpstreams().stream()
+                .map(Status::address)
+                .collect(ImmutableList.toImmutableList());
 
-        return ok(new StatusResponse.Status(
-                buildVersion.getVersion(),
-                buildVersion.getBuildNumber(),
-                address(dns_.getUdpAddress()),
-                address(dns_.getTcpAddress()),
-                dns_.getTransport(),
-                dns_.getUpstreams().stream().map(Status::address).collect(ImmutableList.toImmutableList()),
-                tlsName));
+        return new StatusResponse.Status(buildVersion.getVersion(), buildVersion.getBuildNumber(),
+                address(dns_.getUdpAddress()), address(dns_.getTcpAddress()), dns_.getTransport(), upstreams,
+                tlsName);
     }
 
     /**
      * Every setting, each with where its value came from ("default" or the config file).
      */
     @Route(value = "^/api/v1/config$",
-            methods = GET,
-            filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class})
-    public ApiResponseEntity<StatusResponse.Configuration> config() {
-        return ok(new StatusResponse.Configuration(configSummary_.getSections()));
+            methods = GET)
+    public StatusResponse.Configuration config() {
+        return new StatusResponse.Configuration(configSummary_.getSections());
     }
 
+    /**
+     * An address as host:port, an IPv6 host in brackets.
+     */
     private static String address(
             final InetSocketAddress address) {
         final String host = InetAddresses.toAddrString(address.getAddress());

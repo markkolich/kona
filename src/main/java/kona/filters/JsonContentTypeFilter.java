@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -30,7 +30,7 @@ import com.google.common.net.HttpHeaders;
 import com.google.common.net.MediaType;
 import curacao.context.CuracaoContext;
 import curacao.core.servlet.HttpRequest;
-import curacao.mappers.request.filters.CuracaoRequestFilter;
+import curacao.filters.CuracaoRequestFilter;
 import kona.exceptions.api.ApiUnsupportedMediaTypeException;
 
 import javax.annotation.Nullable;
@@ -39,7 +39,8 @@ import javax.annotation.Nullable;
  * Lets a request through only if it's sent as {@code application/json} (any charset): a 415
  * otherwise. A form on another site can't send that, nor a script without the browser first
  * asking (and Kona never agreeing), so a route that changes something can't be set off from
- * another site. On a route: {@code filters = JsonContentTypeFilter.class}.
+ * another site. On a route: {@code filters = JsonContentTypeFilter.class}, which runs after the
+ * controller's own: a 401 before a 415.
  */
 public final class JsonContentTypeFilter implements CuracaoRequestFilter {
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -34,6 +34,8 @@ import kona.util.LruMap;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * Upstream answers, kept for as long as their TTLs say (as dnsmasq's cache does), so the same
@@ -122,6 +124,10 @@ public final class ResponseCache {
             boolean dnssecOk,
             boolean checkingDisabled) {
 
+        public Key {
+            checkNotNull(name, "Name cannot be null.");
+        }
+
     }
 
     /**
@@ -136,6 +142,11 @@ public final class ResponseCache {
             byte[] message,
             long ageMillis,
             long remainingMillis) {
+
+        public Saved {
+            checkNotNull(key, "Key cannot be null.");
+            checkNotNull(message, "Message cannot be null.");
+        }
 
     }
 
@@ -154,25 +165,10 @@ public final class ResponseCache {
             long expiresMillis,
             boolean prefetched) {
 
-    }
-
-    /**
-     * Counts since startup.
-     *
-     * <p>{@code size}: answers held now, expired ones kept to be served stale included.
-     * {@code expired}: of those, the expired ones still kept to be served stale. {@code capacity}:
-     * the most it holds. {@code hits}: questions answered from it. {@code misses}: questions that
-     * had to go upstream. {@code stored}: answers it took. {@code evicted}: answers dropped to make
-     * room, before they expired or while kept to be served stale.
-     */
-    public record Stats(
-            int size,
-            int expired,
-            int capacity,
-            long hits,
-            long misses,
-            long stored,
-            long evicted) {
+        public Listed {
+            checkNotNull(key, "Key cannot be null.");
+            checkNotNull(message, "Message cannot be null.");
+        }
 
     }
 
@@ -461,12 +457,12 @@ public final class ResponseCache {
         entries_.clear();
     }
 
-    public Stats stats(
+    public CacheStats stats(
             final long now) {
         final int expired = (int) entries_.values().stream()
                 .filter(e -> now >= e.expiresMillis() && now < e.expiresMillis() + staleMillis_)
                 .count();
-        return new Stats(entries_.size(), expired, capacity_, hits_, misses_, stored_, entries_.evicted());
+        return new CacheStats(entries_.size(), expired, capacity_, hits_, misses_, stored_, entries_.evicted());
     }
 
     @Nullable

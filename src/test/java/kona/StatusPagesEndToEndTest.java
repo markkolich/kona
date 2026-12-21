@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -169,9 +169,20 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
         assertEquals("127.0.0.1", page.path("address").asText());
         assertEquals("ads.example.com", page.path("topBlocked").get(0).path("name").asText());
         assertEquals("", page.path("day").path("latency").asText(), "upstream latency is the overview's");
-        assertEquals(404, get("/clients/192.0.2.250").statusCode());
 
-        final JsonNode rate = getJson("/rate");
+        final HttpResponse<String> missing = get("/clients/192.0.2.250");
+        assertEquals(404, missing.statusCode());
+        assertEquals("{\"error\":\"No queries from 192.0.2.250 since Kona started\"}", missing.body());
+        assertEquals("application/json;charset=utf-8",
+                missing.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElse(""));
+
+        final HttpResponse<String> live = get("/rate");
+        assertEquals("application/json;charset=utf-8",
+                live.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElse(""));
+        // The meter's own record, not wrapped in another.
+        final JsonNode rate = MAPPER.readTree(live.body());
+        assertEquals(ImmutableList.of("second", "here", "upstream", "blocked"),
+                ImmutableList.copyOf(rate.fieldNames()));
         assertEquals(RateMeter.LIVE_SECONDS, rate.path("here").size());
         assertEquals(RateMeter.LIVE_SECONDS, rate.path("upstream").size());
         assertEquals(RateMeter.LIVE_SECONDS, rate.path("blocked").size());
@@ -203,7 +214,9 @@ public final class StatusPagesEndToEndTest extends AbstractEndToEndTest {
         assertEquals("HTTPS", forwarded.path("type").asText());
         assertTrue(forwarded.path("detail").asText().contains("127.0.0.1"), "names the upstream");
         assertEquals(0L, upstream_.queries().size(), "asked no one");
-        assertEquals(400, get("/lookup").statusCode());
+        final HttpResponse<String> nameless = get("/lookup");
+        assertEquals(400, nameless.statusCode());
+        assertEquals("{\"error\":\"Give a name to look up, e.g. ?name=example.com\"}", nameless.body());
         assertEquals(400, get("/lookup?name=example.com&type=FOOBAR").statusCode());
     }
 

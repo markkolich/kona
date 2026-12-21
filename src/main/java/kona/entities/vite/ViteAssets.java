@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -26,7 +26,10 @@
 
 package kona.entities.vite;
 
+import javax.annotation.Nullable;
 import java.util.List;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * What the index page needs to boot the Vue front end: the module scripts to run, the modules
@@ -39,6 +42,12 @@ public record ViteAssets(
         List<String> preloads,
         List<String> styles,
         boolean devServer,
-        String error) {
+        @Nullable String error) {
+
+    public ViteAssets {
+        checkNotNull(scripts, "Scripts cannot be null.");
+        checkNotNull(preloads, "Preloads cannot be null.");
+        checkNotNull(styles, "Styles cannot be null.");
+    }
 
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -48,6 +48,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * A hosts file (hosts(5)), as dnsmasq reads {@code /etc/hosts}: each line an address and the
  * names that resolve to it. A name may be on several lines, for several addresses (IPv4 and IPv6,
@@ -79,6 +81,10 @@ public final class EtcHosts {
      */
     public record Entry(
             List<InetAddress> addresses) {
+
+        public Entry {
+            checkNotNull(addresses, "Addresses cannot be null.");
+        }
 
         /**
          * Whether every address is 0.0.0.0 or ::, as blocklists point names they block.
@@ -114,6 +120,10 @@ public final class EtcHosts {
             int blockedNames,
             int skippedLines,
             int skippedNames) {
+
+        public Stats {
+            checkNotNull(source, "Source cannot be null.");
+        }
 
     }
 

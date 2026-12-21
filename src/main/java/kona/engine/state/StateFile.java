@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -42,6 +42,7 @@ import kona.engine.metrics.QueryLog;
 import kona.engine.metrics.RateMeter;
 import kona.engine.metrics.UpstreamMeter;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -54,6 +55,8 @@ import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * What Kona keeps across restarts, in one JSON file in {@code kona.state.dir}: the cache, the last
@@ -104,11 +107,15 @@ public final class StateFile {
      */
     public record Snapshot(
             Instant savedAt,
-            List<ResponseCache.Saved> cache,
-            RateMeter.Day day,
-            List<UpstreamMeter.Day> upstreams,
-            List<ClientHistory.Snapshot> clients,
-            List<QueryLog.QueryEvent> queries) {
+            @Nullable List<ResponseCache.Saved> cache,
+            @Nullable RateMeter.Day day,
+            @Nullable List<UpstreamMeter.Day> upstreams,
+            @Nullable List<ClientHistory.Snapshot> clients,
+            @Nullable List<QueryLog.QueryEvent> queries) {
+
+        public Snapshot {
+            checkNotNull(savedAt, "Saved at cannot be null.");
+        }
 
     }
 
@@ -116,14 +123,18 @@ public final class StateFile {
     // and read as empty; an older Kona leaves out the ones it doesn't know.
 
     private record FileJson(
-            String format,
+            @Nullable String format,
             int version,
             String savedAt,
-            List<AnswerJson> cache,
-            DayJson day,
-            List<UpstreamJson> upstreams,
-            List<ClientJson> clients,
-            List<QueryJson> queries) {
+            @Nullable List<AnswerJson> cache,
+            @Nullable DayJson day,
+            @Nullable List<UpstreamJson> upstreams,
+            @Nullable List<ClientJson> clients,
+            @Nullable List<QueryJson> queries) {
+
+        private FileJson {
+            checkNotNull(savedAt, "Saved at cannot be null.");
+        }
 
     }
 
@@ -140,24 +151,30 @@ public final class StateFile {
             long remainingMillis,
             String message) {
 
+        private AnswerJson {
+            checkNotNull(name, "Name cannot be null.");
+            checkNotNull(typeName, "Type name cannot be null.");
+            checkNotNull(message, "Message cannot be null.");
+        }
+
     }
 
     private record DayJson(
-            List<Long> here,
-            List<Long> upstream,
-            List<Long> blocked,
-            List<Long> upstreamMicros,
-            List<Long> fromCache,
-            List<Long> fromUpstream,
-            List<Long> fromHosts) {
+            @Nullable List<Long> here,
+            @Nullable List<Long> upstream,
+            @Nullable List<Long> blocked,
+            @Nullable List<Long> upstreamMicros,
+            @Nullable List<Long> fromCache,
+            @Nullable List<Long> fromUpstream,
+            @Nullable List<Long> fromHosts) {
 
     }
 
     private record UpstreamJson(
-            String server,
-            List<Long> micros,
-            List<Long> answered,
-            List<Long> failed) {
+            @Nullable String server,
+            @Nullable List<Long> micros,
+            @Nullable List<Long> answered,
+            @Nullable List<Long> failed) {
 
     }
 
@@ -168,9 +185,15 @@ public final class StateFile {
             long here,
             long upstream,
             long blocked,
-            List<Long> hereQuarters,
-            List<Long> upstreamQuarters,
-            List<Long> blockedQuarters) {
+            @Nullable List<Long> hereQuarters,
+            @Nullable List<Long> upstreamQuarters,
+            @Nullable List<Long> blockedQuarters) {
+
+        private ClientJson {
+            checkNotNull(client, "Client cannot be null.");
+            checkNotNull(firstSeen, "First seen cannot be null.");
+            checkNotNull(lastSeen, "Last seen cannot be null.");
+        }
 
     }
 
@@ -179,14 +202,22 @@ public final class StateFile {
             String time,
             String client,
             String transport,
-            String name,
+            @Nullable String name,
             String type,
             String outcome,
-            String rcode,
-            List<String> answers,
-            String upstream,
+            @Nullable String rcode,
+            @Nullable List<String> answers,
+            @Nullable String upstream,
             long micros,
-            String detail) {
+            @Nullable String detail) {
+
+        private QueryJson {
+            checkNotNull(time, "Time cannot be null.");
+            checkNotNull(client, "Client cannot be null.");
+            checkNotNull(transport, "Transport cannot be null.");
+            checkNotNull(type, "Type cannot be null.");
+            checkNotNull(outcome, "Outcome cannot be null.");
+        }
 
     }
 

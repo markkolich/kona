@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -29,6 +29,7 @@ package kona;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 
+import javax.annotation.Nullable;
 import javax.net.ssl.ExtendedSSLSession;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SNIHostName;
@@ -55,6 +56,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Predicate;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * An upstream DNS server for the tests, on UDP and TCP on the same port of 127.0.0.1: it answers
@@ -97,7 +100,7 @@ public final class FakeUpstream implements AutoCloseable {
      * {@code from}: where it came from.
      */
     public record Query(
-            String name,
+            @Nullable String name,
             int type,
             int id,
             boolean tcp,
@@ -106,6 +109,11 @@ public final class FakeUpstream implements AutoCloseable {
             byte[] raw,
             InetSocketAddress from) {
 
+        public Query {
+            checkNotNull(raw, "Raw cannot be null.");
+            checkNotNull(from, "From cannot be null.");
+        }
+
     }
 
     /**
@@ -113,7 +121,7 @@ public final class FakeUpstream implements AutoCloseable {
      * closes the connection instead, without an answer.
      */
     public record Reply(
-            byte[] message,
+            @Nullable byte[] message,
             long delayMillis,
             boolean close) {
 
@@ -146,6 +154,11 @@ public final class FakeUpstream implements AutoCloseable {
     private record Sockets(
             DatagramSocket udp,
             ServerSocket tcp) {
+
+        private Sockets {
+            checkNotNull(udp, "UDP cannot be null.");
+            checkNotNull(tcp, "TCP cannot be null.");
+        }
 
     }
 

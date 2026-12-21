@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -28,8 +28,11 @@ package kona.engine.dns.resolve;
 
 import com.google.common.collect.ImmutableList;
 
+import javax.annotation.Nullable;
 import java.net.InetAddress;
 import java.util.List;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * An answer Kona makes itself, from the hosts file or its rules, for the front end to encode.
@@ -42,6 +45,10 @@ public record Answer(
         boolean authoritative,
         List<Record> records) {
 
+    public Answer {
+        checkNotNull(records, "Records cannot be null.");
+    }
+
     /**
      * An A, AAAA or PTR record.
      *
@@ -51,8 +58,8 @@ public record Answer(
     public record Record(
             int type,
             long ttl,
-            InetAddress address,
-            String target) {
+            @Nullable InetAddress address,
+            @Nullable String target) {
 
     }
 

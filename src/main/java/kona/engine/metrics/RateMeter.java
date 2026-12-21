@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -28,8 +28,11 @@ package kona.engine.metrics;
 
 import com.google.common.collect.ImmutableList;
 
+import javax.annotation.Nullable;
 import java.util.Arrays;
 import java.util.List;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * Queries per second, each second of the last minute, by where they were answered: here (the
@@ -95,6 +98,12 @@ public final class RateMeter {
             List<Long> upstream,
             List<Long> blocked) {
 
+        public Live {
+            checkNotNull(here, "Here cannot be null.");
+            checkNotNull(upstream, "Upstream cannot be null.");
+            checkNotNull(blocked, "Blocked cannot be null.");
+        }
+
     }
 
     /**
@@ -110,13 +119,13 @@ public final class RateMeter {
      */
     public record Day(
             long minuteMillis,
-            List<Long> here,
-            List<Long> upstream,
-            List<Long> blocked,
-            List<Long> upstreamMicros,
-            List<Long> fromCache,
-            List<Long> fromUpstream,
-            List<Long> fromHosts) {
+            @Nullable List<Long> here,
+            @Nullable List<Long> upstream,
+            @Nullable List<Long> blocked,
+            @Nullable List<Long> upstreamMicros,
+            @Nullable List<Long> fromCache,
+            @Nullable List<Long> fromUpstream,
+            @Nullable List<Long> fromHosts) {
 
     }
 

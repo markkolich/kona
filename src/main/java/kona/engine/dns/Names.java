@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -36,6 +36,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * Domain names as Kona compares them: lower case, without the trailing dot, the root as the empty
  * string. DNS names are case insensitive (RFC 4343), but answers spell the name as the question
@@ -68,6 +70,10 @@ public final class Names {
     public record ReverseNetwork(
             Cidr network,
             boolean below) {
+
+        public ReverseNetwork {
+            checkNotNull(network, "Network cannot be null.");
+        }
 
     }
 

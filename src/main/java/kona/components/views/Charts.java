@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -34,6 +34,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * The 24-hour charts, drawn here as SVG polylines so the front end only scales them to the page:
  * the overview's, from {@link RateMeter.Day}'s minutes, and each client's, from its quarter hours.
@@ -47,12 +49,12 @@ import java.util.Locale;
      * 96 points, a quarter of an hour each, in a 288 by 72 viewBox: as wide as the live chart above
      * it, and drawn as tall.
      */
-    /* package */ static final View.Chart DAY_CHART = new View.Chart(96, 288, 72);
+    /* package */ static final Chart DAY_CHART = new Chart(96, 288, 72);
 
     /**
      * A client's row on the Clients page: the same points, half as tall.
      */
-    /* package */ static final View.Chart CLIENT_ROW_CHART = new View.Chart(96, 288, 36);
+    /* package */ static final Chart CLIENT_ROW_CHART = new Chart(96, 288, 36);
 
     /**
      * Room above the highest latency point, so the dashed line doesn't run along the top.
@@ -80,9 +82,9 @@ import java.util.Locale;
     /**
      * The overview's chart: every query, and upstream's median round trip.
      */
-    /* package */ static View.Day day(
+    /* package */ static Day day(
             final RateMeter.Day day,
-            final View.Chart chart) {
+            final Chart chart) {
         return day(day.here(), day.upstream(), day.blocked(), day.upstreamMicros(), chart);
     }
 
@@ -91,12 +93,12 @@ import java.util.Locale;
      * hours oldest first; with {@code upstreamMicros} (each bucket's median round trip, or -1), a
      * dashed latency line too, else none.
      */
-    /* package */ static View.Day day(
+    /* package */ static Day day(
             final List<Long> hereBuckets,
             final List<Long> upstreamBuckets,
             final List<Long> blockedBuckets,
             final List<Long> upstreamMicros,
-            final View.Chart chart) {
+            final Chart chart) {
         final long[] here = downsample(hereBuckets, chart.points());
         final long[] upstream = downsample(upstreamBuckets, chart.points());
         final long[] blocked = downsample(blockedBuckets, chart.points());
@@ -122,7 +124,7 @@ import java.util.Locale;
                 + (busiest > 0 ? "; busiest " + bucket + " " + Formats.count(busiest) + " queries" : "")
                 + (typical == NONE ? "" : "; upstream typically answered in " + typicalLatency);
 
-        return new View.Day(points(here, peak, chart), points(upstream, peak, chart), points(blocked, peak, chart),
+        return new Day(points(here, peak, chart), points(upstream, peak, chart), points(blocked, peak, chart),
                 latencyLine(latency, chart), Formats.count(totalHere), Formats.count(totalUpstream),
                 Formats.count(totalBlocked), typicalLatency, summary, chart);
     }
@@ -133,9 +135,9 @@ import java.util.Locale;
      * share the hosts file did, each from 0 (the foot) to 100% (the top), broken where there were
      * none.
      */
-    /* package */ static View.CacheDay cacheDay(
+    /* package */ static CacheDay cacheDay(
             final RateMeter.Day day,
-            final View.Chart chart) {
+            final Chart chart) {
         final long[] cached = downsample(day.fromCache(), chart.points());
         final long[] hosts = downsample(day.fromHosts(), chart.points());
         final long[] upstream = downsample(day.fromUpstream(), chart.points());
@@ -154,7 +156,7 @@ import java.util.Locale;
                 + " from the cache and " + whole.hosts() + " from the hosts file; in the last hour, "
                 + hour.cache() + " and " + hour.hosts();
 
-        return new View.CacheDay(whole.cache(), hour.cache(), whole.hosts(), hour.hosts(),
+        return new CacheDay(whole.cache(), hour.cache(), whole.hosts(), hour.hosts(),
                 line(cacheShares, PER_MILLE, chart), line(hostsShares, PER_MILLE, chart), summary, chart);
     }
 
@@ -167,6 +169,11 @@ import java.util.Locale;
             String cache,
             String hosts) {
 
+        private Shares {
+            checkNotNull(cache, "Cache cannot be null.");
+            checkNotNull(hosts, "Hosts cannot be null.");
+        }
+
     }
 
     /**
@@ -175,16 +182,16 @@ import java.util.Locale;
      *
      * <p>{@code servers}: what each server is called on the page, in {@code days}' order.
      */
-    /* package */ static View.UpstreamsDay upstreamsDay(
+    /* package */ static UpstreamsDay upstreamsDay(
             final List<UpstreamMeter.Day> days,
             final List<String> servers,
-            final View.Chart chart) {
+            final Chart chart) {
         final List<long[]> medians = days.stream()
                 .map(d -> medianPerPoint(d.micros(), chart.points()))
                 .collect(ImmutableList.toImmutableList());
         final long highest = medians.stream().flatMapToLong(Arrays::stream).max().orElse(NONE);
         final double scale = Math.max(1L, highest) * LATENCY_HEADROOM;
-        final ImmutableList.Builder<View.UpstreamDay> lines = ImmutableList.builderWithExpectedSize(days.size());
+        final ImmutableList.Builder<UpstreamDay> lines = ImmutableList.builderWithExpectedSize(days.size());
         final StringBuilder summary = new StringBuilder("Last 24 hours, each upstream server's median response time");
         for (int i = 0; i < days.size(); i++) {
             final UpstreamMeter.Day day = days.get(i);
@@ -198,12 +205,12 @@ import java.util.Locale;
                     .append(" of ")
                     .append(Formats.count(answered + failed))
                     .append(" questions failed");
-            lines.add(new View.UpstreamDay(server, "server-" + i % SERVER_CLASSES, typicalLatency,
+            lines.add(new UpstreamDay(server, "server-" + i % SERVER_CLASSES, typicalLatency,
                     Formats.count(answered), Formats.count(failed), line(medians.get(i), scale, chart),
                     footDots(downsample(day.failed(), chart.points()), chart)));
         }
 
-        return new View.UpstreamsDay(lines.build(), highest == NONE ? "" : Formats.latency(Math.round(scale)),
+        return new UpstreamsDay(lines.build(), highest == NONE ? "" : Formats.latency(Math.round(scale)),
                 summary.toString(), chart);
     }
 
@@ -264,7 +271,7 @@ import java.util.Locale;
      */
     private static String latencyLine(
             final long[] medians,
-            final View.Chart chart) {
+            final Chart chart) {
         final long highest = Arrays.stream(medians).max().orElse(NONE);
         if (highest == NONE) {
             return "";
@@ -278,7 +285,7 @@ import java.util.Locale;
      */
     private static String footDots(
             final long[] counts,
-            final View.Chart chart) {
+            final Chart chart) {
         final double step = (double) chart.width() / (counts.length - 1);
         final StringBuilder sb = new StringBuilder();
         for (int i = 0; i < counts.length; i++) {
@@ -303,7 +310,7 @@ import java.util.Locale;
     private static String line(
             final long[] values,
             final double scale,
-            final View.Chart chart) {
+            final Chart chart) {
         final double height = chart.height() - 2.0;
         final double step = (double) chart.width() / (values.length - 1);
         final StringBuilder sb = new StringBuilder(values.length * 12);
@@ -346,7 +353,7 @@ import java.util.Locale;
     private static String points(
             final long[] values,
             final long peak,
-            final View.Chart chart) {
+            final Chart chart) {
         // A 1 unit margin top and bottom, so a line at either edge isn't clipped.
         final double height = chart.height() - 2.0;
         final double step = (double) chart.width() / (values.length - 1);

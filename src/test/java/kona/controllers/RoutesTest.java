@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -32,68 +32,65 @@ import curacao.annotations.Controller;
 import curacao.annotations.Route;
 import kona.filters.AllowedHostFilter;
 import kona.filters.ApiAuthenticationFilter;
-import kona.filters.JsonContentTypeFilter;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Every page and API route answers only an allowed host, then only a user who logged in: the
+ * filters {@link AbstractController} gives every controller that extends it. That they run is
+ * {@code LoginEndToEndTest}'s and {@code StatusPagesEndToEndTest}'s to show.
+ */
 public final class RoutesTest {
 
-    private static final int ROUTES = 13;
-
-    /**
-     * Every page and API route answers only an allowed host, then only a user who logged in (and
-     * the cache refresh, only JSON after that):
-     * {@code @Controller} has no filters of its own, so a route that forgot them would be open to
-     * anyone.
-     */
     @Test
-    public void everyRouteChecksTheHostThenTheLoginTest() throws Exception {
-        final List<Class<?>> expected = ImmutableList.of(AllowedHostFilter.class,
-                ApiAuthenticationFilter.class);
-        int routes = 0;
-        for (final Method method : routeMethods()) {
-            final Route route = method.getAnnotation(Route.class);
-            final List<Class<?>> filters = ImmutableList.copyOf(route.filters());
-            // Then, on a route that takes JSON, the Content-Type: a 401 before a 415.
-            final List<Class<?>> wanted = filters.size() > expected.size()
-                    ? withJson(expected) : expected;
-            assertEquals(wanted, filters, method.toString());
-            routes++;
+    public void theBaseControllerChecksTheHostThenTheLoginTest() {
+        final Controller controller = AbstractController.class.getAnnotation(Controller.class);
+        final List<Class<?>> expected = ImmutableList.of(AllowedHostFilter.class, ApiAuthenticationFilter.class);
+        assertEquals(expected, ImmutableList.copyOf(controller.filters()));
+    }
+
+    @Test
+    public void everyControllerExtendsTheBaseControllerTest() throws Exception {
+        final List<Class<?>> controllers = controllers();
+        for (final Class<?> controller : controllers) {
+            assertTrue(AbstractController.class.isAssignableFrom(controller), controller.getName());
         }
 
-        assertEquals(ROUTES, routes, "every route was found");
+        assertEquals(3, controllers.size(), "every controller was found");
     }
 
-    private static List<Class<?>> withJson(
-            final List<Class<?>> expected) {
-        return ImmutableList.<Class<?>>builder()
-                .addAll(expected)
-                .add(JsonContentTypeFilter.class)
-                .build();
-    }
-
-    private static List<Method> routeMethods() throws Exception {
+    /**
+     * The concrete classes under {@code kona.controllers} with a route.
+     */
+    private static List<Class<?>> controllers() throws Exception {
         final ClassLoader loader = RoutesTest.class.getClassLoader();
-        final ImmutableList.Builder<Method> methods = ImmutableList.builder();
+        final ImmutableList.Builder<Class<?>> controllers = ImmutableList.builder();
         final ClassPath classPath = ClassPath.from(loader);
         for (final ClassPath.ClassInfo info : classPath.getTopLevelClassesRecursive("kona.controllers")) {
             final Class<?> type = info.load();
-            if (!type.isAnnotationPresent(Controller.class)) {
-                continue;
-            }
-
-            for (final Method method : type.getDeclaredMethods()) {
-                if (method.isAnnotationPresent(Route.class)) {
-                    methods.add(method);
-                }
+            if (!Modifier.isAbstract(type.getModifiers()) && hasRoute(type)) {
+                controllers.add(type);
             }
         }
 
-        return methods.build();
+        return controllers.build();
+    }
+
+    private static boolean hasRoute(
+            final Class<?> type) {
+        for (final Method method : type.getDeclaredMethods()) {
+            if (method.isAnnotationPresent(Route.class)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
 }

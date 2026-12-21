@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -42,6 +42,8 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * How {@link Resolver} answers what it can't answer itself: from the cache; stale, when upstream
  * failed the question moments ago, or with the cache's serve-expired; and otherwise by asking
@@ -72,6 +74,11 @@ import java.util.function.LongSupplier;
     private record Waiter(
             Request request,
             Resolver.Reply reply) {
+
+        private Waiter {
+            checkNotNull(request, "Request cannot be null.");
+            checkNotNull(reply, "Reply cannot be null.");
+        }
 
     }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -273,14 +273,16 @@ public abstract class AbstractEndToEndTest {
     protected HttpResponse<String> getPage(
             final String path) throws Exception {
         final String root = apiBaseUri_.substring(0, apiBaseUri_.length() - "/api/v1".length());
-        final HttpRequest request = loggedIn(root + path).build();
+        final HttpRequest request = loggedIn(root + path)
+                .build();
 
         return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     protected HttpResponse<String> get(
             final String path) throws Exception {
-        final HttpRequest request = loggedIn(apiBaseUri_ + path).build();
+        final HttpRequest request = loggedIn(apiBaseUri_ + path)
+                .build();
         return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
     }
 

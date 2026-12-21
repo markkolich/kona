@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -34,6 +34,8 @@ import kona.engine.dns.RecordTypes;
 import javax.annotation.Nullable;
 import java.util.OptionalLong;
 import java.util.Set;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * Which upstream answers {@link ResponseCache} keeps, and for how long: NOERROR with records, and,
@@ -70,6 +72,10 @@ final class CachePolicy {
     /* package */ record Kept(
             Message message,
             long lifetimeSeconds) {
+
+        /* package */ Kept {
+            checkNotNull(message, "Message cannot be null.");
+        }
 
     }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -92,7 +92,7 @@ public final class ResponseCacheTest {
         assertEquals(60L, cache.get(key("a.example.com"), 500L).minTtl().getAsLong());
         assertEquals(30L, cache.get(key("a.example.com"), 30_000L).minTtl().getAsLong());
         assertNull(cache.get(key("a.example.com"), 60_000L), "expired");
-        final ResponseCache.Stats stats = cache.stats(0L);
+        final CacheStats stats = cache.stats(0L);
         assertEquals(2L, stats.hits());
         assertEquals(1L, stats.misses());
         assertEquals(0, stats.size());

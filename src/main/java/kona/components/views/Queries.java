@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -24,30 +24,25 @@
  * OTHER DEALINGS IN THE SOFTWARE.
  */
 
-package kona.controllers.api;
+package kona.components.views;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import kona.components.KonaJacksonObjectMapper;
-import kona.entities.api.response.ApiResponseEntity;
+import kona.entities.api.response.ApiResponse;
 
-public abstract class AbstractApiController {
+import java.util.List;
 
-    protected final ObjectMapper objectMapper_;
+import static com.google.common.base.Preconditions.checkNotNull;
 
-    protected AbstractApiController(
-            final KonaJacksonObjectMapper konaJacksonObjectMapper) {
-        objectMapper_ = konaJacksonObjectMapper.getObjectMapper();
-    }
+/**
+ * Queries after a sequence number, oldest first, for the live tail.
+ *
+ * <p>{@code newest}: the newest query's sequence number: what to ask for those after next.
+ */
+public record Queries(
+        long newest,
+        List<Query> queries) implements ApiResponse {
 
-    protected final <T> ApiResponseEntity<T> ok(
-            final T body) {
-        return new ApiResponseEntity<>(objectMapper_, body);
-    }
-
-    protected final <T> ApiResponseEntity<T> status(
-            final int status,
-            final T body) {
-        return new ApiResponseEntity<>(objectMapper_, status, body);
+    public Queries {
+        checkNotNull(queries, "Queries cannot be null.");
     }
 
 }

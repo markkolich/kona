@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -30,6 +30,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.net.InetAddresses;
 
+import javax.annotation.Nullable;
 import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
@@ -61,10 +62,10 @@ public final class UpstreamMeter {
      * it answered each minute. {@code failed}: how many it failed each minute.
      */
     public record Day(
-            String server,
-            List<Long> micros,
-            List<Long> answered,
-            List<Long> failed) {
+            @Nullable String server,
+            @Nullable List<Long> micros,
+            @Nullable List<Long> answered,
+            @Nullable List<Long> failed) {
 
     }
 

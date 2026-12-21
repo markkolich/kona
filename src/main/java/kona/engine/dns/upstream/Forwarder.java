@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -45,6 +45,7 @@ import kona.engine.dns.resolve.Request;
 import kona.engine.dns.resolve.Resolver;
 import kona.engine.metrics.UpstreamMeter;
 
+import javax.annotation.Nullable;
 import javax.net.ssl.SSLException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -53,6 +54,8 @@ import java.security.SecureRandom;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * Asks the upstream servers, as dnsmasq's all-servers did: each question goes to every server at
@@ -131,8 +134,8 @@ public final class Forwarder implements Resolver.Upstream {
          * {@code smoothedMicros}: its round trip, smoothed as TCP's SRTT is (1/8 new), or -1.
          */
         public record Snapshot(
-                InetSocketAddress server,
-                String tlsName,
+                @Nullable InetSocketAddress server,
+                @Nullable String tlsName,
                 long sent,
                 long won,
                 long errors,
@@ -331,6 +334,11 @@ public final class Forwarder implements Resolver.Upstream {
             boolean recursionDesired,
             int z,
             Request.Edns edns) {
+
+        /* package */ Question {
+            checkNotNull(name, "Name cannot be null.");
+            checkNotNull(edns, "EDNS cannot be null.");
+        }
 
         /* package */ <Q extends DnsQuery> Q fill(
                 final Q query) {

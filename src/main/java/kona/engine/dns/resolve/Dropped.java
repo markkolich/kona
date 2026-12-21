@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -36,6 +36,8 @@ import java.net.InetAddress;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import static com.google.common.base.Preconditions.checkNotNull;
+
 /**
  * How an upstream answer is dropped when it's served, from upstream or the cache, and why.
  *
@@ -52,6 +54,11 @@ import java.util.stream.Collectors;
      * 0.0.0.0 or :: is how NextDNS and the like block a name: blocked upstream. Null for an answer
      * passed on.
      */
+    /* package */ Dropped {
+        checkNotNull(outcome, "Outcome cannot be null.");
+        checkNotNull(why, "Why cannot be null.");
+    }
+
     @Nullable
     /* package */ static Dropped of(
             final Rules rules,

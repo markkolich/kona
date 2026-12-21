@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -26,13 +26,20 @@
 
 package kona.exceptions.api;
 
+import com.google.common.collect.ImmutableListMultimap;
+
+import static com.google.common.net.HttpHeaders.WWW_AUTHENTICATE;
 import static curacao.core.servlet.HttpStatus.SC_UNAUTHORIZED;
 
 public final class ApiUnauthorizedException extends KonaApiException {
 
+    /**
+     * A 401 that asks for a login with the given challenge ({@code WWW-Authenticate}).
+     */
     public ApiUnauthorizedException(
+            final String challenge,
             final String message) {
-        super(SC_UNAUTHORIZED, message);
+        super(SC_UNAUTHORIZED, ImmutableListMultimap.of(WWW_AUTHENTICATE, challenge), message);
     }
 
 }

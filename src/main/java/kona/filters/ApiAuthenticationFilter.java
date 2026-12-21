@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -29,27 +29,25 @@ package kona.filters;
 import curacao.annotations.Injectable;
 import curacao.context.CuracaoContext;
 import curacao.core.servlet.HttpRequest;
-import curacao.core.servlet.HttpResponse;
-import curacao.mappers.request.filters.CuracaoRequestFilter;
+import curacao.filters.CuracaoRequestFilter;
 import kona.components.api.ApiAuthenticator;
 import kona.exceptions.api.ApiUnauthorizedException;
 
 import java.util.Optional;
 
 import static com.google.common.net.HttpHeaders.AUTHORIZATION;
-import static com.google.common.net.HttpHeaders.WWW_AUTHENTICATE;
 
 /**
  * Lets a request through only from a user, by HTTP Basic authentication: its
  * {@code Authorization} header holds the username and password of one of
  * {@code kona.api.users}. Anyone else gets a 401 that asks for them ({@code WWW-Authenticate}),
- * which is what makes a browser prompt. On a route, after {@link AllowedHostFilter}:
- * {@code filters = {AllowedHostFilter.class, ApiAuthenticationFilter.class}}.
+ * which is what makes a browser prompt. It runs after {@link AllowedHostFilter}.
  *
- * <p>Every page and API route lists it. They share a realm, so a browser that was let in to a page
- * sends the same username and password with the page's API requests without asking again. It runs
- * before Curacao maps the route's arguments, so nothing of a request is read for someone who isn't
- * logged in. The user it let in is left on the request's context, under {@link #USER_PROPERTY}.
+ * <p>Every page and API controller gets it from {@code AbstractController}. They share a realm, so
+ * a browser that was let in to a page sends the same username and password with the page's API
+ * requests without asking again. It runs before Curacao maps the route's arguments, so nothing of a
+ * request is read for someone who isn't logged in. The user it let in is left on the request's
+ * context, under {@link #USER_PROPERTY}.
  */
 public final class ApiAuthenticationFilter implements CuracaoRequestFilter {
 
@@ -78,9 +76,7 @@ public final class ApiAuthenticationFilter implements CuracaoRequestFilter {
         final HttpRequest request = context.getRequest();
         final Optional<String> user = apiAuthenticator_.authenticate(request.getHeader(AUTHORIZATION));
         if (user.isEmpty()) {
-            final HttpResponse response = context.getResponse();
-            response.addHeader(WWW_AUTHENTICATE, CHALLENGE);
-            throw new ApiUnauthorizedException("Unauthorized");
+            throw new ApiUnauthorizedException(CHALLENGE, "Unauthorized");
         }
 
         context.setProperty(USER_PROPERTY, user.get());

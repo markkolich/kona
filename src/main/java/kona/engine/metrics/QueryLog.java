@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Mark S. Kolich
+ * Copyright (c) 2027 Mark S. Kolich
  * https://mark.koli.ch
  *
  * Permission is hereby granted, free of charge, to any person
@@ -28,8 +28,11 @@ package kona.engine.metrics;
 
 import com.google.common.collect.ImmutableList;
 
+import javax.annotation.Nullable;
 import java.time.Instant;
 import java.util.List;
+
+import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * The last {@code capacity} queries, newest last: what the live query page tails. Each gets the
@@ -60,14 +63,22 @@ public final class QueryLog {
             Instant time,
             String client,
             String transport,
-            String name,
+            @Nullable String name,
             String type,
             Outcome outcome,
-            String rcode,
-            List<String> answers,
-            String upstream,
+            @Nullable String rcode,
+            @Nullable List<String> answers,
+            @Nullable String upstream,
             long micros,
-            String detail) {
+            @Nullable String detail) {
+
+        public QueryEvent {
+            checkNotNull(time, "Time cannot be null.");
+            checkNotNull(client, "Client cannot be null.");
+            checkNotNull(transport, "Transport cannot be null.");
+            checkNotNull(type, "Type cannot be null.");
+            checkNotNull(outcome, "Outcome cannot be null.");
+        }
 
     }
 
@@ -79,14 +90,23 @@ public final class QueryLog {
             Instant time,
             String client,
             String transport,
-            String name,
+            @Nullable String name,
             String type,
             Outcome outcome,
-            String rcode,
+            @Nullable String rcode,
             List<String> answers,
-            String upstream,
+            @Nullable String upstream,
             long micros,
-            String detail) {
+            @Nullable String detail) {
+
+        public Query {
+            checkNotNull(time, "Time cannot be null.");
+            checkNotNull(client, "Client cannot be null.");
+            checkNotNull(transport, "Transport cannot be null.");
+            checkNotNull(type, "Type cannot be null.");
+            checkNotNull(outcome, "Outcome cannot be null.");
+            checkNotNull(answers, "Answers cannot be null.");
+        }
 
     }
 
