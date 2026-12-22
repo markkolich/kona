@@ -29,12 +29,14 @@ package kona;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.net.HttpHeaders;
 import io.netty.handler.codec.dns.DnsResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -112,7 +114,10 @@ public final class CacheRefreshEndToEndTest extends AbstractEndToEndTest {
         assertEquals(400, post("/cache/refresh", JSON, "{\"type\": \"A\"}").statusCode(), "no name");
         assertEquals(400, post("/cache/refresh", JSON, "{\"name\": \"example.com\", \"type\": \"FOOBAR\"}")
                 .statusCode());
-        assertEquals(404, get("/cache/refresh").statusCode(), "only POST");
+        final HttpResponse<String> notPost = get("/cache/refresh");
+        assertEquals(405, notPost.statusCode(), "only POST");
+        final Optional<String> allow = notPost.headers().firstValue(HttpHeaders.ALLOW);
+        assertEquals(Optional.of("POST"), allow);
     }
 
     private List<String> ask(

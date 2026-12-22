@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with this repository.
 
 ## Project Overview
 
-Kona: a DNS server for the home network, a replacement for dnsmasq. Java 25, Curacao 9.0.0 on
+Kona: a DNS server for the home network, a replacement for dnsmasq. Java 25, Curacao 9.1.0 on
 Jetty 12 (EE11), Netty 4.2 for all DNS I/O, single fat JAR. It answers names in `/etc/hosts` (the LAN's
 names and any blocklist kept there) itself, forwards everything else upstream (NextDNS, say), and serves
 a Vue control panel that shows every query live.

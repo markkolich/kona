@@ -161,6 +161,11 @@ log across restarts: saved there every minute and when it stops, as `kona.state.
 and read back when it starts, aged by the time it was down. `tools/kona.service` uses `/run/kona`, a RAM
 disk systemd keeps for Kona across restarts and deploys and clears on reboot; in development, `~/.local/state/kona`.
 
-## License
+## Licensing
 
-MIT; see [LICENSE](LICENSE).
+Copyright (c) 2027 <a href="https://mark.koli.ch">Mark S. Kolich</a>.
+
+All code in this project is freely available for use and redistribution under the
+<a href="https://opensource.org/license/mit">MIT License</a>.
+
+See [LICENSE](LICENSE) for details.
