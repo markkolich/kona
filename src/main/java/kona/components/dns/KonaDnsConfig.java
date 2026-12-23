@@ -67,6 +67,7 @@ public final class KonaDnsConfig implements DnsConfig {
     private final boolean nativeTransport_;
     private final Duration tcpIdleTimeout_;
     private final int tcpMaxConnections_;
+    private final int tcpMaxConnectionsPerClient_;
     private final Path hostsFile_;
     private final Duration hostsTtl_;
     private final Duration hostsReloadInterval_;
@@ -74,6 +75,7 @@ public final class KonaDnsConfig implements DnsConfig {
     private final String upstreamTlsName_;
     private final Duration upstreamTimeout_;
     private final int upstreamMaxPending_;
+    private final int upstreamMaxPendingPerClient_;
     private final int cacheSize_;
     private final Duration cacheMinTtl_;
     private final Duration cacheMaxTtl_;
@@ -103,6 +105,8 @@ public final class KonaDnsConfig implements DnsConfig {
         nativeTransport_ = transport(config.getString("dns.transport"));
         tcpIdleTimeout_ = positive("dns.tcp.idle-timeout", config.getDuration("dns.tcp.idle-timeout"));
         tcpMaxConnections_ = atLeastOne("dns.tcp.max-connections", config.getInt("dns.tcp.max-connections"));
+        tcpMaxConnectionsPerClient_ = atMost("dns.tcp.max-connections-per-client",
+                config.getInt("dns.tcp.max-connections-per-client"), "dns.tcp.max-connections", tcpMaxConnections_);
         hostsFile_ = Path.of(config.getString("hosts.file"));
         hostsTtl_ = config.getDuration("hosts.ttl");
         hostsReloadInterval_ = config.getDuration("hosts.reload-interval");
@@ -111,6 +115,8 @@ public final class KonaDnsConfig implements DnsConfig {
                 upstreamTlsName_ == null ? DNS_PORT : DNS_OVER_TLS_PORT);
         upstreamTimeout_ = positive("upstream.timeout", config.getDuration("upstream.timeout"));
         upstreamMaxPending_ = atLeastOne("upstream.max-pending", config.getInt("upstream.max-pending"));
+        upstreamMaxPendingPerClient_ = atMost("upstream.max-pending-per-client",
+                config.getInt("upstream.max-pending-per-client"), "upstream.max-pending", upstreamMaxPending_);
         cacheSize_ = config.getInt("cache.size");
         cacheMinTtl_ = config.getDuration("cache.min-ttl");
         cacheMaxTtl_ = config.getDuration("cache.max-ttl");
@@ -247,6 +253,11 @@ public final class KonaDnsConfig implements DnsConfig {
     }
 
     @Override
+    public int getTcpMaxConnectionsPerClient() {
+        return tcpMaxConnectionsPerClient_;
+    }
+
+    @Override
     public Path getHostsFile() {
         return hostsFile_;
     }
@@ -279,6 +290,11 @@ public final class KonaDnsConfig implements DnsConfig {
     @Override
     public int getUpstreamMaxPending() {
         return upstreamMaxPending_;
+    }
+
+    @Override
+    public int getUpstreamMaxPendingPerClient() {
+        return upstreamMaxPendingPerClient_;
     }
 
     @Override
@@ -447,6 +463,21 @@ public final class KonaDnsConfig implements DnsConfig {
             final int value) {
         if (value < 1) {
             throw new KonaException("'kona." + key + "' must be 1 or more");
+        }
+
+        return value;
+    }
+
+    /**
+     * {@code value}, a share of {@code limitKey}'s {@code limit}: 1 to that.
+     */
+    private static int atMost(
+            final String key,
+            final int value,
+            final String limitKey,
+            final int limit) {
+        if (value < 1 || value > limit) {
+            throw new KonaException("'kona." + key + "' must be 1 or more, and at most 'kona." + limitKey + "'");
         }
 
         return value;

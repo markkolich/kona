@@ -58,6 +58,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
             List<Forwarder.ServerStats.Snapshot> upstreams,
             int open,
             long refused,
+            long closedForRoom,
             long logged,
             int logCapacity) {
 
@@ -81,7 +82,8 @@ import static com.google.common.base.Preconditions.checkNotNull;
                 + Views.WHEN.format(dns_.getStartedAt());
         final String listening = Formats.address(dns_.getUdpAddress()) + " (UDP), "
                 + Formats.address(dns_.getTcpAddress()) + " (TCP)";
-        final String connections = data.open() + " open, " + Formats.count(data.refused()) + " refused";
+        final String connections = data.open() + " open, " + Formats.count(data.refused()) + " refused, "
+                + Formats.count(data.closedForRoom()) + " closed to make room";
         final String logged = Formats.count(Math.min(data.logged(), data.logCapacity())) + " of "
                 + Formats.count(data.logCapacity()) + " kept";
         final String java = System.getProperty("java.runtime.version", System.getProperty("java.version"));
@@ -139,7 +141,8 @@ import static com.google.common.base.Preconditions.checkNotNull;
         final QueryLog log = dns_.getLog();
 
         return new DiagnosticsData(resolver.counters(), cache.stats(NettyLoop.now()), forwarder.stats(),
-                tcpFrontend.getOpen(), tcpFrontend.getRefused(), log.newest(), log.capacity());
+                tcpFrontend.getOpen(), tcpFrontend.getRefused(), tcpFrontend.getClosedForRoom(), log.newest(),
+                log.capacity());
     }
 
     private static String capitalize(

@@ -142,16 +142,16 @@ public final class DnsServer implements CuracaoComponent {
             stateDir_ = config.getStateDir();
 
             final long hostsTtl = config.getHostsTtl().toSeconds();
-            resolver_ = new Resolver(config.getRules(), hostsTtl,
-                    config.getUpstreamMaxPending(), config.getAllow(), config.getClientSubnetFrom(), forwarder_, cache_,
-                    log_, rate_, clients_,
-                    hostsFile_.hosts());
+            resolver_ = new Resolver(config.getRules(), hostsTtl, config.getUpstreamMaxPending(),
+                    config.getUpstreamMaxPendingPerClient(), config.getAllow(), config.getClientSubnetFrom(),
+                    forwarder_, cache_, log_, rate_, clients_, hostsFile_.hosts());
             // What was kept from before a restart, before anyone is answered.
             restore();
 
             final UdpFrontend udpFrontend = new UdpFrontend(resolver_);
             final long tcpIdleTimeoutMillis = config.getTcpIdleTimeout().toMillis();
-            tcpFrontend_ = new TcpFrontend(resolver_, tcpIdleTimeoutMillis, config.getTcpMaxConnections());
+            tcpFrontend_ = new TcpFrontend(resolver_, tcpIdleTimeoutMillis, config.getTcpMaxConnections(),
+                    config.getTcpMaxConnectionsPerClient());
 
             final Bootstrap udp = new Bootstrap()
                     .group(loop_.getLoop())

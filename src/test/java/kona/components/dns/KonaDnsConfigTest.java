@@ -88,6 +88,18 @@ public final class KonaDnsConfigTest {
     }
 
     @Test
+    public void keepsEachClientsShareWithinTheLimitTest() {
+        final KonaDnsConfig defaults = config("");
+        assertEquals(64, defaults.getUpstreamMaxPendingPerClient());
+        assertEquals(8, defaults.getTcpMaxConnectionsPerClient());
+        assertThrows(KonaException.class, () -> config("kona.upstream.max-pending-per-client = 0"));
+        assertThrows(KonaException.class, () -> config("kona.upstream.max-pending = 32"), "64 is more than 32");
+        assertThrows(KonaException.class, () -> config("kona.dns.tcp.max-connections-per-client = 65"));
+        assertEquals(4, config("kona.dns.tcp.max-connections = 4\nkona.dns.tcp.max-connections-per-client = 4")
+                .getTcpMaxConnectionsPerClient());
+    }
+
+    @Test
     public void keepsReservedDomainsHereUnlessToldNotToTest() {
         final List<String> reserved = config("").getRules().reservedDomains();
         assertTrue(reserved.containsAll(ImmutableList.of("local", "lan", "home.arpa", "internal", "resolver.arpa")),

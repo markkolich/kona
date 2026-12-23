@@ -126,10 +126,22 @@ public abstract class AbstractResolverTest {
      */
     protected Resolver resolver(
             final boolean serveExpired) {
+        return resolver(serveExpired, 2, 2);
+    }
+
+    /**
+     * As {@link #resolver(boolean)}, with at most {@code maxPending} questions waiting on upstream,
+     * {@code maxPendingPerClient} of them any one client's.
+     */
+    protected Resolver resolver(
+            final boolean serveExpired,
+            final int maxPending,
+            final int maxPendingPerClient) {
         log_ = new QueryLog(100);
         clients_ = new ClientHistory();
         rate_ = new RateMeter(0L);
-        final Resolver resolver = new Resolver(RULES, 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
+        final Resolver resolver = new Resolver(RULES, 7200L, maxPending, maxPendingPerClient,
+                ImmutableList.of(Cidr.parse("192.168.0.0/16")),
                 ImmutableList.of(Cidr.parse("192.168.77.10/32")),
                 (name, type, dnsClass, rd, z, edns, callback) -> asked_.add(new Asked(name, type, edns, callback)),
                 new ResponseCache(100, 0L, 86_400L, false, 0L, 0L, 0L, 86_400_000L, serveExpired, true), log_, rate_,
@@ -143,8 +155,15 @@ public abstract class AbstractResolverTest {
             final int id,
             final String name,
             final int type) {
-        return new Request(LAN_CLIENT, Request.Transport.UDP, id, 0, 1, name, type, 1, true, 0, null,
-                System.nanoTime());
+        return request(LAN_CLIENT, id, name, type);
+    }
+
+    protected static Request request(
+            final InetSocketAddress client,
+            final int id,
+            final String name,
+            final int type) {
+        return new Request(client, Request.Transport.UDP, id, 0, 1, name, type, 1, true, 0, null, System.nanoTime());
     }
 
     protected Captured resolve(
@@ -195,10 +214,28 @@ public abstract class AbstractResolverTest {
 
     protected static Message servfail(
             final String name) throws Exception {
+        return emptyAnswer(name, TestDns.SERVFAIL);
+    }
+
+    /**
+     * Upstream's answer of {@code rcode} with no records at all: no SOA either, so it can't be cached.
+     */
+    protected static Message emptyAnswer(
+            final String name,
+            final int rcode) throws Exception {
+        return emptyAnswer(name, rcode, false);
+    }
+
+    /**
+     * As {@link #emptyAnswer(String, int)}, with the TC bit set if {@code truncated}.
+     */
+    protected static Message emptyAnswer(
+            final String name,
+            final int rcode,
+            final boolean truncated) throws Exception {
         final FakeUpstream.Query query = new FakeUpstream.Query(name, TestDns.A, 1, false, false, false,
                 TestDns.query(1, name, TestDns.A), UPSTREAM);
-        return Message.parse(FakeAnswers.answer(query, TestDns.SERVFAIL, false, ImmutableList.of(),
-                ImmutableList.of()));
+        return Message.parse(FakeAnswers.answer(query, rcode, truncated, ImmutableList.of(), ImmutableList.of()));
     }
 
     protected Outcome lastOutcome() {

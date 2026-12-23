@@ -65,7 +65,15 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     the cache and upstream, `QueryRecorder` for the counts and query log, and `Dropped`) decides, in order: allow list (`kona.dns.allow`, else no reply at all); opcode,
     question count, class and AXFR/IXFR (NOTIMP/FORMERR/REFUSED); the hosts file; `Rules` (local and reserved
     domains, plain names, private reverse lookups → NXDOMAIN, never forwarded); the cache; then upstream, with
-    identical questions in flight sharing one upstream query (`pending_`). Upstream answers pointing a name at
+    identical questions in flight sharing one upstream query (`PendingUpstream`). Each client
+    (`QueryRecorder.clientOf`: a `client-subnet-from` forwarder's devices one by one) may have asked at
+    most `kona.upstream.max-pending-per-client` of the `max-pending` questions waiting, so one asking
+    for names upstream is slow to answer can't leave everyone else with SERVFAIL; joining a question
+    already asked counts against no one, a prefetch or serve-expired refresh against the client whose
+    query set it off (none is sent past its share: the answer is still served), and a refresh from the
+    cache page against no one. Should `forward` throw, the question's place is given back and its
+    client answered as if upstream had failed it; `PendingUpstream.done` takes the question's own
+    waiters list, so a late or second one for an older question with the same key does nothing. Upstream answers pointing a name at
     a private address are dropped to NOERROR with no records (rebind protection; all 0.0.0.0/:: is a
     block upstream). They're cached as they came and dropped again on every hit (`Dropped.of`), so a
     name NextDNS blocks is asked of it once per TTL, not every time. Every query lands in the
@@ -110,14 +118,20 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
     `kona.cache.no-records-without-soa-ttl`, standing in for the SOA's TTL (dnsmasq's `neg-ttl`), and only
     for AAAA and HTTPS questions (`NO_SOA_KEPT_TYPES`): never an empty A. Expired answers are kept `kona.cache.stale` longer (RFC 8767, and
     saved across restarts with a negative `remainingMillis`): `UpstreamResolver.upstreamFailed` serves one when
-    upstream times out or answers SERVFAIL/REFUSED, every TTL 30 s (`Outcome.STALE`, dropped again if it
+    upstream times out or answers with an error (SERVFAIL, REFUSED, ...), every TTL 30 s (`Outcome.STALE`, dropped again if it
     was a block), and for `FAILURE_RECHECK_MILLIS` after, at once (`staleAfterFailure`). With
     `kona.cache.serve-expired`, any expired answer still kept is served stale (`ResponseCache.expired`,
     `Outcome.STALE`, TTL 30 s) and asked of upstream again behind it, once (`UpstreamResolver.askAhead`, while under half of
-    `max-pending` is in use; `Counters.expiredRefreshed`). With
+    `max-pending` is in use; `Counters.expiredRefreshed`). An upstream answer that can't be cached (a
+    "not found" without an SOA, one over 4 KB, ...) still replaces what was cached for its question
+    (`ResponseCache.forget`): otherwise serve-expired would go on serving the old answer stale for all
+    of `kona.cache.stale`. Only an answer does (`UpstreamMessages.isAnswer`: NOERROR or NXDOMAIN, no
+    extended RCODE, not truncated); any error (SERVFAIL, REFUSED, FORMERR, NOTIMP, BADVERS, ...) or a
+    truncated answer (over TLS, which isn't asked again over TCP), saying nothing of the name, goes to
+    `upstreamFailed` when an expired answer is kept, and that's served stale. With
     `kona.cache.prefetch`, a hit in the last tenth of an answer's life sends one refresh with no client
     waiting (`takePrefetch`, `UpstreamResolver.prefetch`), only while under half of `max-pending` is in use; its
-    `pending_` entry has no waiters, so clients asking once the answer expires join it. The Resolver's
+    `PendingUpstream` entry has no waiters, so clients asking once the answer expires join it. The Resolver's
     clock is `NettyLoop::now` but in the resolver tests (`AbstractResolverTest`, `setClock`); its parts
     (`LocalResolver`, `UpstreamResolver`, `QueryRecorder`) read it through the `Resolver`.
   - `engine/metrics/`: `QueryLog` (ring of the last `kona.query-log.size` queries with sequence numbers, for
@@ -181,7 +195,23 @@ the NextDNS profile's linked IPs; `tools/kona-dev.conf.example` is a starting po
   client's EDNS claims, so bigger ones are truncated (no amplification, no fragments); a TCP
   connection whose answers go unread isn't read further (`TcpFrontend`'s writability), then idles
   out; at most `Resolver.MAX_WAITING` queries wait on one upstream question; answers over
-  `ResponseCache.MAX_CACHED_LENGTH` (4 KB) aren't cached.
+  `ResponseCache.MAX_CACHED_LENGTH` (4 KB) aren't cached; a TCP query begun must arrive whole within
+  `kona.dns.tcp.idle-timeout` of its first byte (`TcpMessageDeadline`: any byte resets the idle timeout,
+  so a byte now and then would otherwise hold a connection for good); one client has at most
+  `kona.dns.tcp.max-connections-per-client` of the `max-connections` (a `client-subnet-from` forwarder,
+  which connects for every device behind it, isn't held to that); with `max-connections` open, a new
+  connection closes another (`TcpConnectionTable.toClose`: the one longest without a query of the
+  client with the most open, a forwarder's only once no one else's are left; counted on `/diagnostics`
+  as "closed to make room"), so connections that never finish a query, reopened as fast as they're
+  closed, can't keep everyone else out, and a flood of new ones closes its own, not a slower client's
+  kept open between queries. Not closed on purpose: an attacker with one connection from each of 60
+  or more addresses ties every client at one, and the one longest without a query goes, a slow
+  client's too. Preferring connections that never sent a query was tried and dropped: a flood of
+  one-query connections then closed new clients' connections before their first query.
+  And one client has at most
+  `kona.upstream.max-pending-per-client` questions waiting on upstream. `TcpSlowClientsEndToEndTest`,
+  `TcpConnectionsEndToEndTest`, `TcpConnectionTableTest`, `UpstreamResolverTest`, `PendingUpstreamTest`. Clients are counted by exact address, IPv6
+  too: every device on a LAN shares its /64, so counting by /64 would make the house one client.
 - Under epoll the UDP listener receives up to 16 queries per `recvmmsg` (`EpollChannelOption
   .MAX_DATAGRAM_PAYLOAD_SIZE`, 4 KB slots: recvmmsg truncates what doesn't fit a slot), and a
   `FlushConsolidationHandler` holds answers until the read (or the loop's task) completes, so a burst of

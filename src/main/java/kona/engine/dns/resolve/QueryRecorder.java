@@ -92,6 +92,14 @@ import java.util.function.LongSupplier;
     }
 
     /**
+     * Whether {@code address} is a forwarder trusted with Client Subnet options.
+     */
+    /* package */ boolean isForwarder(
+            final InetAddress address) {
+        return clientSubnetFrom_.stream().anyMatch(cidr -> cidr.contains(address));
+    }
+
+    /**
      * Who a query is from: the address in its Client Subnet option when it comes from a forwarder
      * trusted with one, else where it came from.
      */
@@ -99,8 +107,7 @@ import java.util.function.LongSupplier;
             final Request request) {
         final InetAddress source = request.client().getAddress();
         final Request.Edns edns = request.edns();
-        if (edns != null && edns.clientSubnet() != null
-                && clientSubnetFrom_.stream().anyMatch(cidr -> cidr.contains(source))) {
+        if (edns != null && edns.clientSubnet() != null && isForwarder(source)) {
             return edns.clientSubnet();
         }
 

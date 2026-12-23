@@ -47,15 +47,24 @@ import kona.engine.dns.resolve.Request;
 import kona.engine.dns.resolve.Resolver;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.concurrent.TimeUnit;
 
 /**
  * The TCP listener's connections (RFC 7766): each a stream of length-prefixed queries, answered in
  * whatever order the answers come. Connections from networks that aren't allowed are closed at
- * once; past {@code maxConnections}, so are new ones; and a connection that sends nothing for
- * {@code idleMillis} is closed. A connection that sends something that isn't a query is closed,
- * and one whose answers go unread is read no further until they are.
+ * once, and so are a client's new ones past {@code maxConnectionsPerClient} (a forwarder trusted
+ * with Client Subnet options, which connects for every device behind it, isn't held to that). With
+ * {@code maxConnections} open, a new one is let in by closing another ({@link TcpConnectionTable}:
+ * the one longest without a query of the client with the most open; RFC 7766 6.2.3 lets a server
+ * close connections to free resources): connections that never finish a query, closed and opened
+ * again as fast as they go, can't keep everyone else out, nor close a slower client's.
+ * A connection that sends nothing for {@code idleMillis} is closed, and so is one whose query,
+ * once begun, hasn't all arrived {@code idleMillis} after its first byte
+ * ({@link TcpMessageDeadline}): a byte now and then doesn't hold a connection open. A connection
+ * that sends something that isn't a query is closed, and one whose answers go unread is read no
+ * further until they are.
  *
  * <p>Confined to the event loop.
  */
@@ -66,33 +75,42 @@ public final class TcpFrontend extends ChannelInitializer<SocketChannel> {
 
     private final Resolver resolver_;
     private final long idleMillis_;
-    private final int maxConnections_;
+    private final TcpConnectionTable<ChannelHandlerContext> connections_;
 
-    private int open_;
     private long refused_;
+    private long closedForRoom_;
 
     public TcpFrontend(
             final Resolver resolver,
             final long idleMillis,
-            final int maxConnections) {
+            final int maxConnections,
+            final int maxConnectionsPerClient) {
+        connections_ = new TcpConnectionTable<>(maxConnections, maxConnectionsPerClient);
+
         resolver_ = resolver;
         idleMillis_ = idleMillis;
-        maxConnections_ = maxConnections;
     }
 
     /**
      * Connections open now.
      */
     public int getOpen() {
-        return open_;
+        return connections_.open();
     }
 
     /**
-     * Connections closed at once since startup: from a network that isn't allowed, or past the
-     * limit.
+     * Connections closed at once since startup: from a network that isn't allowed, or past their
+     * client's share of the limit, or past the limit with none to close for them.
      */
     public long getRefused() {
         return refused_;
+    }
+
+    /**
+     * Connections closed since startup to make room for another, with {@code maxConnections} open.
+     */
+    public long getClosedForRoom() {
+        return closedForRoom_;
     }
 
     @Override
@@ -100,38 +118,51 @@ public final class TcpFrontend extends ChannelInitializer<SocketChannel> {
             final SocketChannel channel) {
         channel.pipeline().addLast(
                 new IdleStateHandler(0L, 0L, idleMillis_, TimeUnit.MILLISECONDS),
+                new TcpMessageDeadline(idleMillis_),
                 new TcpDnsQueryDecoder(DnsRecordDecoder.DEFAULT, MAX_MESSAGE),
                 new TcpDnsResponseEncoder(),
                 new Connection());
     }
 
-    private final class Connection extends SimpleChannelInboundHandler<DnsQuery> {
+    /**
+     * Closes a connection to make room for another ({@link TcpConnectionTable#toClose}): false if
+     * there's none left to close, every one already closing.
+     */
+    private boolean makeRoom() {
+        final ChannelHandlerContext toClose = connections_.toClose();
+        if (toClose == null) {
+            return false;
+        }
 
-        private boolean counted_;
+        closedForRoom_++;
+        toClose.close();
+
+        return true;
+    }
+
+    private final class Connection extends SimpleChannelInboundHandler<DnsQuery> {
 
         @Override
         public void channelActive(
                 final ChannelHandlerContext ctx) {
-            final InetSocketAddress client = (InetSocketAddress) ctx.channel().remoteAddress();
-            if (!resolver_.isAllowed(client.getAddress()) || open_ >= maxConnections_) {
+            final InetSocketAddress remote = (InetSocketAddress) ctx.channel().remoteAddress();
+            final InetAddress client = remote.getAddress();
+            final boolean forwarder = resolver_.isForwarder(client);
+            if (!resolver_.isAllowed(client) || connections_.isFullFor(client, forwarder)
+                    || connections_.isFull() && !makeRoom()) {
                 refused_++;
                 ctx.close();
                 return;
             }
 
-            open_++;
-            counted_ = true;
+            connections_.opened(ctx, forwarder ? null : client);
             ctx.fireChannelActive();
         }
 
         @Override
         public void channelInactive(
                 final ChannelHandlerContext ctx) {
-            if (counted_) {
-                open_--;
-                counted_ = false;
-            }
-
+            connections_.closed(ctx);
             ctx.fireChannelInactive();
         }
 
@@ -139,6 +170,8 @@ public final class TcpFrontend extends ChannelInitializer<SocketChannel> {
         protected void channelRead0(
                 final ChannelHandlerContext ctx,
                 final DnsQuery query) {
+            connections_.queried(ctx);
+
             final InetSocketAddress client = (InetSocketAddress) ctx.channel().remoteAddress();
             final Request request = Messages.request(query, client, Request.Transport.TCP);
             final int id = query.id();

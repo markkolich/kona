@@ -51,9 +51,12 @@ forwards everything else to upstream servers (e.g., NextDNS), and shows every qu
 - **DNS rebinding protection.** Upstream answers pointing a public name at a private address, IPv4 or
   IPv6, are dropped.
 - **Hardened against spoofing and floods.** Each upstream query gets a random ID and source port and
-  its answer must match; identical questions in flight share one upstream query; only private networks
-  are answered, and UDP answers are capped at 1232 bytes, so Kona can't be used for amplification. TCP
-  connections are limited, time out when idle and are read no faster than their answers are.
+  its answer must match; identical questions in flight share one upstream query, and no one client
+  can take every question waiting on upstream from the others; only private networks are answered,
+  and UDP answers are capped at 1232 bytes, so Kona can't be used for amplification. TCP connections
+  are limited, overall and per client (at the limit, the one longest without a query makes room for
+  a new one), time out when idle or when a query begun isn't finished in time, and are read no
+  faster than their answers are.
 - **A drop-in for dnsmasq.** dnsmasq's usual DNS options have their equivalents (below), on UDP and
   TCP port 53.
 - **Fast on Linux.** Netty's native epoll transport, receiving queries in batches with `recvmmsg` and

@@ -36,6 +36,7 @@ import kona.engine.dns.cache.ResponseCache;
 import kona.engine.metrics.Outcome;
 import org.junit.jupiter.api.Test;
 
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
@@ -101,6 +102,70 @@ public final class UpstreamResolverTest extends AbstractResolverTest {
         asked_.get(0).callback().failed("no answer");
         assertEquals(Outcome.FAILED, lastOutcome());
         assertEquals(1, resolver_.counters().pending());
+    }
+
+    @Test
+    public void limitsHowManyQuestionsWaitingOnUpstreamOneClientAskedTest() throws Exception {
+        resolver_ = resolver(false, 8, 2);
+        final InetSocketAddress other = new InetSocketAddress("192.168.77.51", 5353);
+        resolve(request(1, "one.example.com", TestDns.A));
+        resolve(request(2, "two.example.com", TestDns.A));
+
+        // Past its share: SERVFAIL at once, not asked.
+        final Captured third = resolve(request(3, "three.example.com", TestDns.A));
+        assertEquals(TestDns.SERVFAIL, third.getAnswer().rcode());
+        assertEquals(Outcome.FAILED, lastOutcome());
+        assertEquals("too many of this client's questions waiting on upstream", lastEvent().detail());
+        assertEquals(2, asked_.size());
+
+        // Someone else is asked for, and joining a question already asked counts against no one.
+        resolve(request(other, 4, "four.example.com", TestDns.A));
+        final Captured joined = resolve(request(5, "four.example.com", TestDns.A));
+        assertEquals(3, asked_.size());
+        assertNull(joined.getAnswer(), "waits on the question already asked");
+
+        // Each device behind a forwarder trusted with Client Subnet options has a share of its own.
+        resolve(new Request(FORWARDER, Request.Transport.UDP, 6, 0, 1, "five.example.com", TestDns.A, 1, true, 0,
+                new Request.Edns(512, false, InetAddresses.forString("192.168.77.60")), System.nanoTime()));
+        assertEquals(4, asked_.size());
+
+        // Once one of its questions is answered (or fails), the client may ask another.
+        asked_.get(0).callback().answered(upstreamAnswer("one.example.com", "192.0.2.1"), UPSTREAM);
+        asked_.get(1).callback().failed("no answer");
+        resolve(request(7, "six.example.com", TestDns.A));
+        resolve(request(8, "seven.example.com", TestDns.A));
+        assertEquals(6, asked_.size());
+        assertEquals(4, resolver_.counters().pending());
+    }
+
+    @Test
+    public void refreshesCountAgainstTheClientWhoseQuerySetThemOffTest() throws Exception {
+        resolver_ = resolver(true, 8, 1);
+        resolve(request(1, "used.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("used.example.com", "192.0.2.2"), UPSTREAM);
+
+        resolve(request(2, "old.example.com", TestDns.A));
+        asked_.get(1).callback().answered(upstreamAnswer("old.example.com", "192.0.2.3"), UPSTREAM);
+        now_ += 301_000L;
+
+        // Served stale and refreshed behind it: the refresh is the client's one question waiting.
+        resolve(request(3, "used.example.com", TestDns.A));
+        assertEquals(Outcome.STALE, lastOutcome());
+        assertEquals(3, asked_.size());
+        assertEquals(TestDns.SERVFAIL, resolve(request(4, "new.example.com", TestDns.A)).getAnswer().rcode());
+        final Captured old = resolve(request(5, "old.example.com", TestDns.A));
+        assertEquals(Outcome.STALE, lastOutcome(), "served stale all the same");
+        assertEquals("expired answer: served stale, not refreshed: too many of this client's questions waiting"
+                + " on upstream", lastEvent().detail());
+        assertNotNull(old.getRelayed());
+        assertEquals(3, asked_.size(), "but not refreshed");
+
+        // Someone else's are asked, and once the refresh is answered, so are the client's.
+        resolve(request(new InetSocketAddress("192.168.77.51", 5353), 6, "old.example.com", TestDns.A));
+        assertEquals(4, asked_.size());
+        asked_.get(2).callback().answered(upstreamAnswer("used.example.com", "192.0.2.4"), UPSTREAM);
+        resolve(request(7, "new.example.com", TestDns.A));
+        assertEquals(5, asked_.size());
     }
 
     @Test
@@ -372,6 +437,53 @@ public final class UpstreamResolverTest extends AbstractResolverTest {
                 Message.parse(fresh.getRelayed()).addresses());
         assertEquals(1L, resolver_.counters().expiredRefreshed());
         assertEquals(Outcome.CACHED, resolver_.preview("old.example.com", TestDns.A).outcome(), "fresh again");
+    }
+
+    @Test
+    public void anUncacheableAnswerFromARefreshReplacesTheExpiredOneTest() throws Exception {
+        resolver_ = resolver(true);
+        resolve(request(1, "gone.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("gone.example.com", "192.0.2.70"), UPSTREAM);
+        now_ += 301_000L;
+        resolve(request(2, "gone.example.com", TestDns.A));
+        assertEquals(Outcome.STALE, lastOutcome());
+
+        // The name is gone now, by an answer that can't be cached (no SOA): the old one isn't kept.
+        asked_.get(1).callback().answered(emptyAnswer("gone.example.com", TestDns.NXDOMAIN), UPSTREAM);
+        final Captured next = resolve(request(3, "gone.example.com", TestDns.A));
+        assertNull(next.getRelayed(), "waits on upstream, not served the old answer stale");
+        assertEquals(3, asked_.size());
+        asked_.get(2).callback().answered(emptyAnswer("gone.example.com", TestDns.NXDOMAIN), UPSTREAM);
+        assertEquals(TestDns.NXDOMAIN, Message.parse(next.getRelayed()).rcode());
+        assertEquals(Outcome.FORWARDED, lastOutcome());
+        assertEquals(Outcome.FORWARDED, resolver_.preview("gone.example.com", TestDns.A).outcome());
+    }
+
+    @Test
+    public void keepsServingTheExpiredAnswerWhenItsRefreshFailsTest() throws Exception {
+        resolver_ = resolver(true);
+        resolve(request(1, "flaky.example.com", TestDns.A));
+        asked_.get(0).callback().answered(upstreamAnswer("flaky.example.com", "192.0.2.71"), UPSTREAM);
+        now_ += 301_000L;
+
+        // Its refreshes get errors, then an answer cut short (over TLS, never asked again over TCP),
+        // which say nothing of the name: each leaves the expired answer be.
+        int id = 2;
+        final List<Message> failures = ImmutableList.of(emptyAnswer("flaky.example.com", Rcodes.REFUSED),
+                emptyAnswer("flaky.example.com", Rcodes.FORMERR), emptyAnswer("flaky.example.com", Rcodes.NOTIMP),
+                emptyAnswer("flaky.example.com", Rcodes.NOERROR, true));
+        for (final Message failure : failures) {
+            now_ += ResponseCache.FAILURE_RECHECK_MILLIS + 1L;
+            resolve(request(id++, "flaky.example.com", TestDns.A));
+            asked_.getLast().callback().answered(failure, UPSTREAM);
+
+            final Captured stale = resolve(request(id++, "flaky.example.com", TestDns.A));
+            assertEquals(Outcome.STALE, lastOutcome(), Rcodes.name(failure.rcode()) + " " + failure.isTruncated());
+            assertEquals(ImmutableList.of(InetAddresses.forString("192.0.2.71")),
+                    Message.parse(stale.getRelayed()).addresses());
+        }
+
+        assertEquals(5, asked_.size());
     }
 
     @Test

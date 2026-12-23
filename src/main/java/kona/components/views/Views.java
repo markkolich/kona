@@ -139,7 +139,7 @@ public final class Views {
                 .map(QueryLog.QueryEvent::micros)
                 .sorted()
                 .collect(ImmutableList.toImmutableList());
-        final String answeredHere = "hosts file, cache and local names, since " + WHEN.format(dns_.getStartedAt());
+        final String answeredHere = "hosts, cache, local: since " + WHEN.format(dns_.getStartedAt());
         final RateMeter.Snapshot rate = data.rate();
         final String perSecond = String.format(Locale.US, "%.1f a second now", rate.perSecond());
         final String blocked = Formats.count(blockedHere) + " by the hosts file, " + Formats.count(blockedUpstream)

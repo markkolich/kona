@@ -66,6 +66,12 @@ public interface DnsConfig {
 
     int getTcpMaxConnections();
 
+    /**
+     * The most TCP connections one client may have open at once; a forwarder in
+     * {@link #getClientSubnetFrom} isn't held to it.
+     */
+    int getTcpMaxConnectionsPerClient();
+
     Path getHostsFile();
 
     /**
@@ -92,6 +98,12 @@ public interface DnsConfig {
     Duration getUpstreamTimeout();
 
     int getUpstreamMaxPending();
+
+    /**
+     * The most of the questions waiting on upstream that one client may have asked, at most
+     * {@link #getUpstreamMaxPending}.
+     */
+    int getUpstreamMaxPendingPerClient();
 
     int getCacheSize();
 

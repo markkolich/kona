@@ -49,6 +49,7 @@ import java.net.InetSocketAddress;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 public final class UdpFrontendTest {
 
@@ -57,13 +58,16 @@ public final class UdpFrontendTest {
 
     private Resolver resolver_;
     private EmbeddedChannel channel_;
+    // The callback of the question that threw, called again too late.
+    private Resolver.Upstream.Callback threw_;
 
     @BeforeEach
     public void setUp() {
         // An upstream that throws: a bug in answering a query, not a query that couldn't be read.
         resolver_ = new Resolver(new Rules(true, true, ImmutableList.of("home.foobar"), ImmutableList.of(), true,
-                true, ImmutableList.of()), 7200L, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
+                true, ImmutableList.of()), 7200L, 2, 2, ImmutableList.of(Cidr.parse("192.168.0.0/16")),
                 ImmutableList.of(), (name, type, dnsClass, rd, z, edns, callback) -> {
+                    threw_ = callback;
                     throw new IllegalStateException("foobar");
                 }, new ResponseCache(100, 0L, 86_400L, false, 0L, 0L, 0L, 0L, false, false), new QueryLog(100),
                 new RateMeter(0L), new ClientHistory(),
@@ -89,6 +93,22 @@ public final class UdpFrontendTest {
         receive(TestDns.query(1, "foobar.example.com", TestDns.A));
         assertEquals(0L, resolver_.counters().malformed());
         assertEquals(1L, resolver_.counters().failed());
+        assertEquals(0, resolver_.counters().pending(), "its question doesn't go on waiting on upstream");
+        final DatagramPacket failed = channel_.readOutbound();
+        assertNotNull(failed, "the query is answered");
+        final DnsResponse servfail = TestDns.decode(ByteBufUtil.getBytes(failed.content()));
+        try {
+            assertEquals(1, servfail.id());
+            assertEquals(TestDns.SERVFAIL, servfail.code().intValue());
+        } finally {
+            servfail.release();
+            failed.release();
+        }
+
+        // Its timeout, say, once the throw has answered it: nothing more.
+        threw_.failed("no answer from upstream in 3000 ms");
+        channel_.runPendingTasks();
+        assertNull(channel_.readOutbound(), "answered once");
 
         receive(TestDns.query(2, "foobar.home.foobar", TestDns.A));
         final DatagramPacket answer = channel_.readOutbound();

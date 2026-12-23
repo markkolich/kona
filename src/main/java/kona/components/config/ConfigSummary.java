@@ -125,7 +125,9 @@ public final class ConfigSummary {
                         setting("dns.tcp.idle-timeout", "Idle TCP connections closed after",
                                 raw("dns.tcp.idle-timeout")),
                         setting("dns.tcp.max-connections", "TCP connections, at most",
-                                String.valueOf(dns.getTcpMaxConnections())))),
+                                String.valueOf(dns.getTcpMaxConnections())),
+                        setting("dns.tcp.max-connections-per-client", "TCP connections per client, at most",
+                                String.valueOf(dns.getTcpMaxConnectionsPerClient())))),
                 new Section("Hosts file", ImmutableList.of(
                         setting("hosts.file", "Read from", dns.getHostsFile().toString()),
                         setting("hosts.ttl", "Answers' TTL", raw("hosts.ttl")),
@@ -139,7 +141,9 @@ public final class ConfigSummary {
                                 dns.getUpstreamTlsName().orElse("none: plain DNS")),
                         setting("upstream.timeout", "Gives up after", raw("upstream.timeout")),
                         setting("upstream.max-pending", "Questions waiting, at most",
-                                String.valueOf(dns.getUpstreamMaxPending())))),
+                                String.valueOf(dns.getUpstreamMaxPending())),
+                        setting("upstream.max-pending-per-client", "Questions waiting per client, at most",
+                                String.valueOf(dns.getUpstreamMaxPendingPerClient())))),
                 new Section("Cache", ImmutableList.of(
                         setting("cache.size", "Answers kept, at most", String.valueOf(dns.getCacheSize())),
                         setting("cache.min-ttl", "Kept at least", raw("cache.min-ttl")),

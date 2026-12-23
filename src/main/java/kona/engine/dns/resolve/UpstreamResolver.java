@@ -27,8 +27,6 @@
 package kona.engine.dns.resolve;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.Lists;
-import com.google.common.collect.Maps;
 import com.google.common.net.InetAddresses;
 import kona.engine.dns.Message;
 import kona.engine.dns.Rcodes;
@@ -36,19 +34,28 @@ import kona.engine.dns.cache.ResponseCache;
 import kona.engine.metrics.Outcome;
 import kona.engine.metrics.RateMeter;
 
+import javax.annotation.Nullable;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
-
-import static com.google.common.base.Preconditions.checkNotNull;
 
 /**
  * How {@link Resolver} answers what it can't answer itself: from the cache; stale, when upstream
  * failed the question moments ago, or with the cache's serve-expired; and otherwise by asking
  * upstream, identical questions waiting on upstream sharing one query. A cached answer asked for
  * near the end of its life is refreshed ahead of time, with no client waiting.
+ *
+ * <p>Each client may have asked only so many of the questions waiting on upstream, so one asking
+ * for names upstream is slow to answer can't take them all from everyone else; a refresh ahead of
+ * time counts against the client whose query set it off.
+ *
+ * <p>An answer from upstream that can't be cached (a "not found" without an SOA, say, or one too big
+ * to keep) still replaces what was cached for the question: the next client asks upstream, rather
+ * than being served the old answer stale until it's kept no longer. An error (SERVFAIL, REFUSED,
+ * FORMERR, NOTIMP, ...) says nothing of the name: with an expired answer kept, that's served stale
+ * instead.
  *
  * <p>Confined to the event loop.
  */
@@ -58,47 +65,35 @@ import static com.google.common.base.Preconditions.checkNotNull;
     private static final int Z_CD = 0x1;
 
     private final Rules rules_;
-    private final int maxPending_;
     private final Resolver.Upstream upstream_;
     private final ResponseCache cache_;
     private final RateMeter rate_;
     private final QueryRecorder recorder_;
     private final LongSupplier clock_;
 
-    private final Map<ResponseCache.Key, List<Waiter>> pending_;
+    private final PendingUpstream pending_;
 
     private long blockedFromCache_;
     private long prefetched_;
     private long expiredRefreshed_;
 
-    private record Waiter(
-            Request request,
-            Resolver.Reply reply) {
-
-        private Waiter {
-            checkNotNull(request, "Request cannot be null.");
-            checkNotNull(reply, "Reply cannot be null.");
-        }
-
-    }
-
     /**
      * Asks {@code upstream}, with at most {@code maxPending} distinct questions waiting on it at
-     * once, and caches its answers in {@code cache}; recording each query with {@code recorder}, at
-     * the times {@code clock} gives.
+     * once, {@code maxPendingPerClient} of them asked by any one client, and caches its answers in
+     * {@code cache}; recording each query with {@code recorder}, at the times {@code clock} gives.
      */
     /* package */ UpstreamResolver(
             final Rules rules,
             final int maxPending,
+            final int maxPendingPerClient,
             final Resolver.Upstream upstream,
             final ResponseCache cache,
             final RateMeter rate,
             final QueryRecorder recorder,
             final LongSupplier clock) {
-        pending_ = Maps.newHashMap();
+        pending_ = new PendingUpstream(maxPending, maxPendingPerClient);
 
         rules_ = rules;
-        maxPending_ = maxPending;
         upstream_ = upstream;
         cache_ = cache;
         rate_ = rate;
@@ -114,12 +109,14 @@ import static com.google.common.base.Preconditions.checkNotNull;
             final Request request,
             final Resolver.Reply reply) {
         final long now = clock_.getAsLong();
-        final ResponseCache.Key key = key(name, request);
+        final ResponseCache.Key key = UpstreamMessages.key(name, request);
         final Message cached = cache_.get(key, now);
         if (cached != null) {
             answerCached(name, cached, request, reply);
-            if (!pending_.containsKey(key) && pending_.size() < maxPending_ / 2 && cache_.takePrefetch(key, now)) {
-                prefetch(name, key);
+            final InetAddress client = recorder_.clientOf(request);
+            if (!pending_.contains(key) && pending_.hasRoomAhead() && !pending_.isFullFor(client)
+                    && cache_.takePrefetch(key, now)) {
+                prefetch(name, key, client);
             }
 
             return;
@@ -192,8 +189,8 @@ import static com.google.common.base.Preconditions.checkNotNull;
             final int type) {
         final List<ResponseCache.Key> keys = cache_.remove(name, type);
         for (final ResponseCache.Key key : keys) {
-            if (!pending_.containsKey(key) && pending_.size() < maxPending_) {
-                askAhead(name, key);
+            if (!pending_.contains(key) && !pending_.isFull()) {
+                askAhead(name, key, null);
             }
         }
 
@@ -221,7 +218,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
 
     /**
      * An expired answer, served stale (serve-expired) and asked of upstream again behind it, unless
-     * it already is, or too many questions are waiting on upstream.
+     * it already is, or too many questions are waiting on upstream, or too many of the client's.
      */
     private void answerExpired(
             final String name,
@@ -229,12 +226,14 @@ import static com.google.common.base.Preconditions.checkNotNull;
             final Message expired,
             final Request request,
             final Resolver.Reply reply) {
-        final boolean refreshing = pending_.containsKey(key);
-        final boolean refresh = !refreshing && pending_.size() < maxPending_ / 2;
-        answerStale(name, expired, request, reply, servedStale(refresh, refreshing));
+        final boolean refreshing = pending_.contains(key);
+        final InetAddress client = recorder_.clientOf(request);
+        final boolean clientsFull = pending_.isFullFor(client);
+        final boolean refresh = !refreshing && pending_.hasRoomAhead() && !clientsFull;
+        answerStale(name, expired, request, reply, servedStale(refresh, refreshing, clientsFull));
         if (refresh) {
             expiredRefreshed_++;
-            askAhead(name, key);
+            askAhead(name, key, client);
         }
     }
 
@@ -247,7 +246,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
             final ResponseCache.Key key,
             final Request request,
             final Resolver.Reply reply) {
-        final List<Waiter> waiting = pending_.get(key);
+        final List<PendingUpstream.Waiter> waiting = pending_.get(key);
         if (waiting != null) {
             if (waiting.size() >= Resolver.MAX_WAITING) {
                 reply.answer(Answer.of(Rcodes.SERVFAIL));
@@ -256,21 +255,52 @@ import static com.google.common.base.Preconditions.checkNotNull;
                 return;
             }
 
-            waiting.add(new Waiter(request, reply));
+            waiting.add(new PendingUpstream.Waiter(request, reply));
             return;
         }
 
-        if (pending_.size() >= maxPending_) {
+        if (pending_.isFull()) {
             reply.answer(Answer.of(Rcodes.SERVFAIL));
             recorder_.record(request, Outcome.FAILED, Rcodes.name(Rcodes.SERVFAIL), ImmutableList.of(), null,
                     "too many questions waiting on upstream");
             return;
         }
 
-        final List<Waiter> waiters = Lists.newArrayList(new Waiter(request, reply));
-        pending_.put(key, waiters);
-        upstream_.forward(name, request.type(), request.dnsClass(), request.recursionDesired(),
-                request.z() & Z_AD_CD, upstreamEdns(key), callback(name, key, waiters));
+        final InetAddress client = recorder_.clientOf(request);
+        if (pending_.isFullFor(client)) {
+            reply.answer(Answer.of(Rcodes.SERVFAIL));
+            recorder_.record(request, Outcome.FAILED, Rcodes.name(Rcodes.SERVFAIL), ImmutableList.of(), null,
+                    "too many of this client's questions waiting on upstream");
+            return;
+        }
+
+        final List<PendingUpstream.Waiter> waiters = pending_.ask(key, client,
+                new PendingUpstream.Waiter(request, reply));
+        forward(name, key, request.recursionDesired(), request.z() & Z_AD_CD, waiters);
+    }
+
+    /**
+     * Asks upstream {@code key}'s question, now waiting on it. Should asking throw (a bug), the
+     * question waits no longer, nor counts against whoever asked it, so its place isn't lost for
+     * good; the queries waiting are answered as if upstream had failed it, and the bug goes on up.
+     */
+    private void forward(
+            final String name,
+            final ResponseCache.Key key,
+            final boolean recursionDesired,
+            final int z,
+            final List<PendingUpstream.Waiter> waiters) {
+        boolean asked = false;
+        try {
+            upstream_.forward(name, key.type(), key.dnsClass(), recursionDesired, z,
+                    UpstreamMessages.upstreamEdns(key), callback(name, key, waiters));
+            asked = true;
+        } finally {
+            // Unless it was answered, or failed, before it threw.
+            if (!asked && pending_.done(key, waiters)) {
+                upstreamFailed(name, key, "failed asking upstream", waiters);
+            }
+        }
     }
 
     /**
@@ -280,16 +310,19 @@ import static com.google.common.base.Preconditions.checkNotNull;
     private Resolver.Upstream.Callback callback(
             final String name,
             final ResponseCache.Key key,
-            final List<Waiter> waiters) {
+            final List<PendingUpstream.Waiter> waiters) {
         return new Resolver.Upstream.Callback() {
             @Override
             public void answered(
                     final Message response,
                     final InetSocketAddress server) {
-                pending_.remove(key);
-                final int rcode = response.rcode();
-                if ((rcode == Rcodes.SERVFAIL || rcode == Rcodes.REFUSED) && cache_.hasStale(key, clock_.getAsLong())) {
-                    upstreamFailed(name, key, "upstream answered " + Rcodes.name(rcode), waiters);
+                // Done already: asking upstream threw after this was set up, and forward answered them.
+                if (!pending_.done(key, waiters)) {
+                    return;
+                }
+
+                if (!UpstreamMessages.isAnswer(response) && cache_.hasStale(key, clock_.getAsLong())) {
+                    upstreamFailed(name, key, "upstream answered " + Rcodes.name(response.rcode()), waiters);
                     return;
                 }
 
@@ -299,7 +332,10 @@ import static com.google.common.base.Preconditions.checkNotNull;
             @Override
             public void failed(
                     final String reason) {
-                pending_.remove(key);
+                if (!pending_.done(key, waiters)) {
+                    return;
+                }
+
                 upstreamFailed(name, key, reason, waiters);
             }
         };
@@ -312,36 +348,37 @@ import static com.google.common.base.Preconditions.checkNotNull;
      */
     private void prefetch(
             final String name,
-            final ResponseCache.Key key) {
+            final ResponseCache.Key key,
+            final InetAddress client) {
         prefetched_++;
-        askAhead(name, key);
+        askAhead(name, key, client);
     }
 
     /**
-     * Asks upstream {@code key}'s question with no client waiting.
+     * Asks upstream {@code key}'s question with no client waiting, counted against {@code client},
+     * whose query set it off (none for a refresh from the cache page).
      */
     private void askAhead(
             final String name,
-            final ResponseCache.Key key) {
-        final List<Waiter> waiters = Lists.newArrayList();
-        pending_.put(key, waiters);
-        upstream_.forward(name, key.type(), key.dnsClass(), true, key.checkingDisabled() ? Z_CD : 0,
-                upstreamEdns(key), callback(name, key, waiters));
+            final ResponseCache.Key key,
+            @Nullable final InetAddress client) {
+        final List<PendingUpstream.Waiter> waiters = pending_.askAhead(key, client);
+        forward(name, key, true, key.checkingDisabled() ? Z_CD : 0, waiters);
     }
 
     /**
-     * Upstream gave no answer in time, or SERVFAIL or REFUSED with an expired answer kept: each
+     * Upstream gave no answer in time, or an error (SERVFAIL, REFUSED, ...) with an expired answer kept: each
      * client waiting gets that answer stale, or SERVFAIL without one.
      */
     private void upstreamFailed(
             final String name,
             final ResponseCache.Key key,
             final String reason,
-            final List<Waiter> waiters) {
+            final List<PendingUpstream.Waiter> waiters) {
         final long now = clock_.getAsLong();
         cache_.failed(key, now);
         final Message stale = cache_.stale(key, now);
-        for (final Waiter waiter : waiters) {
+        for (final PendingUpstream.Waiter waiter : waiters) {
             if (stale != null) {
                 answerStale(name, stale, waiter.request(), waiter.reply(), reason);
             } else {
@@ -368,7 +405,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
             return;
         }
 
-        reply.relay(forClient(cached, request));
+        reply.relay(UpstreamMessages.forClient(cached, request));
         recorder_.record(request, Outcome.CACHED, Rcodes.name(cached.rcode()),
                 cached.summaries(Resolver.MAX_LOGGED_ANSWERS), null, null);
     }
@@ -393,7 +430,7 @@ import static com.google.common.base.Preconditions.checkNotNull;
             return;
         }
 
-        reply.relay(forClient(stale, request));
+        reply.relay(UpstreamMessages.forClient(stale, request));
         recorder_.record(request, Outcome.STALE, Rcodes.name(stale.rcode()),
                 stale.summaries(Resolver.MAX_LOGGED_ANSWERS), null, "expired answer: " + why);
     }
@@ -403,16 +440,23 @@ import static com.google.common.base.Preconditions.checkNotNull;
             final ResponseCache.Key key,
             final Message response,
             final InetSocketAddress server,
-            final List<Waiter> waiters) {
+            final List<PendingUpstream.Waiter> waiters) {
         final String upstream = InetAddresses.toAddrString(server.getAddress());
         final long now = clock_.getAsLong();
         waiters.forEach(waiter -> rate_.answered(now, false));
+
         // Cached as it came, even when it's dropped below: a cache hit drops it again (Dropped.of),
         // so a name upstream blocks is asked of upstream once per TTL, not every time.
-        cache_.put(key, response, now);
+        if (!cache_.put(key, response, now) && UpstreamMessages.isAnswer(response)) {
+            // Upstream's answer now, which can't be kept (no SOA to say for how long, too big, ...):
+            // what was cached before mustn't stand in for it, served stale or until it expires. An
+            // error, which says nothing of the name, leaves it be.
+            cache_.forget(key);
+        }
+
         final Dropped dropped = Dropped.of(rules_, name, response);
         if (dropped != null) {
-            for (final Waiter waiter : waiters) {
+            for (final PendingUpstream.Waiter waiter : waiters) {
                 waiter.reply().answer(Answer.of(Rcodes.NOERROR));
                 recorder_.record(waiter.request(), dropped.outcome(), Rcodes.name(Rcodes.NOERROR),
                         ImmutableList.of(), upstream, dropped.why());
@@ -422,8 +466,8 @@ import static com.google.common.base.Preconditions.checkNotNull;
         }
 
         final List<String> answers = response.summaries(Resolver.MAX_LOGGED_ANSWERS);
-        for (final Waiter waiter : waiters) {
-            waiter.reply().relay(forClient(response, waiter.request()));
+        for (final PendingUpstream.Waiter waiter : waiters) {
+            waiter.reply().relay(UpstreamMessages.forClient(response, waiter.request()));
             recorder_.record(waiter.request(), Outcome.FORWARDED, Rcodes.name(response.rcode()), answers, upstream,
                     null);
         }
@@ -434,56 +478,17 @@ import static com.google.common.base.Preconditions.checkNotNull;
      */
     private static String servedStale(
             final boolean refresh,
-            final boolean refreshing) {
+            final boolean refreshing,
+            final boolean clientsFull) {
         if (refresh) {
             return "served stale, refreshing from upstream";
         } else if (refreshing) {
             return "served stale, already being refreshed";
+        } else if (clientsFull) {
+            return "served stale, not refreshed: too many of this client's questions waiting on upstream";
         }
 
         return "served stale, not refreshed: too many questions waiting on upstream";
-    }
-
-    private static ResponseCache.Key key(
-            final String name,
-            final Request request) {
-        return new ResponseCache.Key(name, request.type(), request.dnsClass(),
-                request.edns() != null && request.edns().dnssecOk(), request.checkingDisabled());
-    }
-
-    /**
-     * The EDNS a question is asked of upstream with: always some, whatever the client sent, so an
-     * answer up to {@link Message#MAX_UDP_PAYLOAD} comes in one datagram and is cached once for
-     * clients with EDNS and without; the DO bit as {@code key} has it.
-     */
-    private static Request.Edns upstreamEdns(
-            final ResponseCache.Key key) {
-        return new Request.Edns(Message.MAX_UDP_PAYLOAD, key.dnssecOk(), null);
-    }
-
-    /**
-     * An upstream (or cached) answer for one client: its ID, its spelling of the name, Kona's own
-     * OPT record if the client sent one (with its DO bit) and none if it didn't, and short enough
-     * for it. Upstream's own OPT record goes, with its options (padding, a cookie, an extended
-     * error). An answer whose OPT record can't be taken out ({@link Message#withoutOpt}: not the
-     * last record, or an extended RCODE, which a question asked at EDNS version 0 without a cookie
-     * never gets; and never cached) is relayed with it as it came, even to a client that sent none,
-     * which RFC 6891 says not to do.
-     */
-    private static byte[] forClient(
-            final Message response,
-            final Request request) {
-        final Message bare = response.withoutOpt();
-        Message forClient = bare != null ? bare : response;
-        if (bare != null && request.edns() != null) {
-            final boolean dnssecOk = request.edns().dnssecOk();
-            forClient = bare.withOpt(Message.MAX_UDP_PAYLOAD, dnssecOk);
-        }
-
-        return forClient.withId(request.id())
-                .withQuestionName(request.name())
-                .truncatedTo(request.maxResponseLength())
-                .toBytes();
     }
 
 }

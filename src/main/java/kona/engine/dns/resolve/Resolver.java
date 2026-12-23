@@ -242,7 +242,8 @@ public final class Resolver {
      *
      * <p>{@code rules}: what's answered here, and what isn't passed on. {@code hostsTtlSeconds}:
      * the TTL of answers from the hosts file (dnsmasq's local-ttl). {@code maxPending}: the most
-     * distinct questions waiting on upstream at once. {@code allowed}: the networks queries are
+     * distinct questions waiting on upstream at once. {@code maxPendingPerClient}: the most of them
+     * one client ({@link #clientOf}) may have asked. {@code allowed}: the networks queries are
      * answered for. {@code clientSubnetFrom}: the forwarders whose queries are counted as from the
      * address in their Client Subnet option (RFC 7871), e.g. a VPN server that sends every device's
      * DNS from its own address.
@@ -251,6 +252,7 @@ public final class Resolver {
             final Rules rules,
             final long hostsTtlSeconds,
             final int maxPending,
+            final int maxPendingPerClient,
             final List<Cidr> allowed,
             final List<Cidr> clientSubnetFrom,
             final Upstream upstream,
@@ -265,7 +267,8 @@ public final class Resolver {
         // The parts read the clock through now(), so a clock set later reaches them too.
         local_ = new LocalResolver(rules, hostsTtlSeconds, hosts);
         recorder_ = new QueryRecorder(allowed, clientSubnetFrom, log, rate, clients, this::now);
-        upstreamResolver_ = new UpstreamResolver(rules, maxPending, upstream, cache, rate, recorder_, this::now);
+        upstreamResolver_ = new UpstreamResolver(rules, maxPending, maxPendingPerClient, upstream, cache, rate,
+                recorder_, this::now);
     }
 
     public void setHosts(
@@ -291,6 +294,16 @@ public final class Resolver {
     public boolean isAllowed(
             final InetAddress address) {
         return recorder_.isAllowed(address);
+    }
+
+    /**
+     * Whether {@code address} is a forwarder in {@code clientSubnetFrom}, which sends other devices'
+     * queries from its own address: the TCP listener doesn't hold it to one client's share of
+     * connections.
+     */
+    public boolean isForwarder(
+            final InetAddress address) {
+        return recorder_.isForwarder(address);
     }
 
     /**

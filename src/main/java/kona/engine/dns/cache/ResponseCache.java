@@ -453,6 +453,15 @@ public final class ResponseCache {
         return removed;
     }
 
+    /**
+     * Forgets the answer cached for {@code key}, expired or not: upstream has since answered
+     * otherwise, with an answer that couldn't be cached in its place.
+     */
+    public void forget(
+            final Key key) {
+        entries_.remove(key);
+    }
+
     public void clear() {
         entries_.clear();
     }
